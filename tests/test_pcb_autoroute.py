@@ -48,6 +48,57 @@ class TestFreerouterCmd:
     def test_disables_analytics(self):
         assert "--usage_and_diagnostic_data.disable_analytics=true" in self._cmd()
 
+    @pytest.mark.parametrize("version", [None, (2, 1, 0), (2, 2, 3), (2, 4, 1), (2, 5, 9)])
+    def test_no_speed_flags_below_2_6_0_or_when_the_version_is_unknown(self, version):
+        cmd = _freerouter_cmd("/usr/bin/java", "/x/fr.jar", "/x/b.dsn", "/x/b.ses", version=version)
+        assert not any(a.startswith("--router.") for a in cmd)
+
+    @pytest.mark.parametrize("version", [(2, 6, 0), (2, 6, 1), (2, 10, 0)])
+    def test_speed_flags_from_2_6_0_up(self, version):
+        cmd = _freerouter_cmd("/usr/bin/java", "/x/fr.jar", "/x/b.dsn", "/x/b.ses", version=version)
+        assert "--router.autorouter.fallback_strategies=none" in cmd
+        assert "--router.optimizer.enabled=false" in cmd
+        # appended AFTER the headless/analytics flags, which must stay present
+        assert "--usage_and_diagnostic_data.disable_analytics=true" in cmd
+        assert "--gui.enabled=false" in cmd
+
+    def test_default_call_is_unchanged(self):
+        """Callers that pass no version (the version probe) get the pre-flag command line."""
+        assert self._cmd() == _freerouter_cmd("/usr/bin/java", "/x/fr.jar", "/x/b.dsn",
+                                              "/x/b.ses", version=None)
+        assert not any(a.startswith("--router.") for a in self._cmd())
+
+    @pytest.mark.parametrize("banner_version, flagged", [((2, 2, 3), False), ((2, 6, 0), True)])
+    def test_a_real_pass_sends_the_flags_for_the_jars_probed_version(
+            self, tmp_path, banner_version, flagged):
+        """End to end through _run_freerouter_pass: the version comes from the probe
+        (cached per jar), the flags land on the Popen command line."""
+        import subprocess as sp
+        from kicad_mcp.tools import pcb_autoroute as pa
+        from kicad_mcp.utils import freerouter_version as fv
+        fv._version_cache.clear()
+        jar = tmp_path / "freerouting.jar"
+        jar.write_bytes(b"jar")
+        proc = MagicMock()
+        proc.communicate.side_effect = sp.TimeoutExpired(cmd="java", timeout=1)
+        try:
+            with patch.object(pa, "_probe_jar_version", return_value=banner_version), \
+                    patch("subprocess.Popen", return_value=proc) as popen:
+                result = pa._run_freerouter_pass(
+                    "/usr/bin/java", str(jar), "/x/b.dsn", "/x/b.ses", str(tmp_path), 1.0)
+        finally:
+            fv._version_cache.clear()
+        assert result == {"status": "timeout"}
+        cmd = popen.call_args[0][0]
+        assert ("--router.optimizer.enabled=false" in cmd) is flagged
+        assert ("--router.autorouter.fallback_strategies=none" in cmd) is flagged
+
+    def test_the_version_probe_itself_gets_no_speed_flags(self, tmp_path):
+        from kicad_mcp.tools import pcb_autoroute as pa
+        with patch.object(pa, "probe_version", return_value=(2, 6, 0)) as probe:
+            pa._probe_jar_version("/usr/bin/java", "/x/fr.jar")
+        assert not any(a.startswith("--router.") for a in probe.call_args[0][0])
+
     def test_headless_gui(self):
         assert "--gui.enabled=false" in self._cmd()
 

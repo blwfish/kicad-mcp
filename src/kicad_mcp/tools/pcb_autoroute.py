@@ -24,7 +24,13 @@ from fastmcp import FastMCP
 
 from kicad_mcp.utils.pcbnew_bridge import run_pcbnew_script
 from kicad_mcp.utils.dsn_order import reorder_dsn
-from kicad_mcp.utils.freerouter_version import freerouter_version_info, probe_version
+from kicad_mcp.utils.freerouter_version import (
+    Version,
+    freerouter_version_info,
+    probe_version,
+    resolve_version,
+    speed_flags,
+)
 from kicad_mcp.utils.keepout_helpers import (
     KEEPOUT_HELPER,
     COURTYARD_BBOX_TUPLE_HELPER,
@@ -352,6 +358,7 @@ print(json.dumps({"status": "ok", "unconnected": unconnected}))
 
 def _freerouter_cmd(
     java_path: str, jar_path: str, dsn_path: str, ses_path: str,
+    version: Optional[Version] = None,
 ) -> list[str]:
     """Build the headless FreeRouter (Freerouting v2) invocation.
 
@@ -367,6 +374,11 @@ def _freerouter_cmd(
     air-gapped/offline design: Freerouting v2 otherwise POSTs usage analytics to
     ``api.freerouting.app`` on every run. Verified on v2.2.3 — the flag silences
     the analytics call entirely (it also quiets the version-check phone-home).
+
+    *version* is the jar's version (None when unknown, and for the version probe
+    itself, which cannot know it yet).  It decides ONLY whether ``speed_flags`` are
+    appended -- see ``utils/freerouter_version.py`` for what they do and why they are
+    version-gated.
     """
     return [
         java_path,
@@ -377,7 +389,14 @@ def _freerouter_cmd(
         "-do", ses_path,
         "--gui.enabled=false",
         "--usage_and_diagnostic_data.disable_analytics=true",
+        *speed_flags(version),
     ]
+
+
+def _probe_jar_version(java_path: str, jar_path: str) -> Optional[Version]:
+    """Run the banner probe for *jar_path* (JVM start, ~1-2 s).  Uncached; see resolve_version."""
+    nowhere = os.path.join(tempfile.gettempdir(), f"kicad_mcp_version_probe_{uuid.uuid4().hex}")
+    return probe_version(_freerouter_cmd(java_path, jar_path, nowhere + ".dsn", nowhere + ".ses"))
 
 
 def _freerouter_version_info(java_path: str, jar_path: str) -> Dict[str, Any]:
@@ -387,11 +406,7 @@ def _freerouter_version_info(java_path: str, jar_path: str) -> Dict[str, Any]:
     analytics off) against an input that cannot exist, so it reads the startup banner
     without routing anything or phoning home.  See ``utils/freerouter_version.py``.
     """
-    def _probe():
-        nowhere = os.path.join(tempfile.gettempdir(), f"kicad_mcp_version_probe_{uuid.uuid4().hex}")
-        return probe_version(_freerouter_cmd(java_path, jar_path, nowhere + ".dsn", nowhere + ".ses"))
-
-    return freerouter_version_info(jar_path, _probe)
+    return freerouter_version_info(jar_path, lambda: _probe_jar_version(java_path, jar_path))
 
 
 def _run_freerouter_pass(
@@ -408,7 +423,10 @@ def _run_freerouter_pass(
     If *job_id* is given, the subprocess PID is stored in
     ``_autoroute_jobs[job_id]["pid"]`` so cancel_autoroute can kill it.
     """
-    cmd = _freerouter_cmd(java_path, jar_path, dsn_path, ses_path)
+    cmd = _freerouter_cmd(
+        java_path, jar_path, dsn_path, ses_path,
+        version=resolve_version(jar_path, lambda: _probe_jar_version(java_path, jar_path)),
+    )
 
     proc = subprocess.Popen(
         cmd,
