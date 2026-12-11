@@ -22,7 +22,7 @@ from datetime import date
 from fastmcp import FastMCP
 from mcp_agent_notes import Note, NoteKind, Priority, find, strategy, tactics
 
-from kicad_mcp.utils.freerouter_version import FREEROUTER_VALIDATED_MAX, format_version
+from kicad_mcp.utils.freerouter_version import validated_description
 
 CAPABILITY_STATEMENT = (
     'KiCad EDA — design schematics and lay out PCBs. Most tools are routers '
@@ -43,7 +43,7 @@ _MIGRATED = date(2026, 9, 20)
 
 # The version in the FreeRouter note below comes from the same constant that gates the
 # runtime warning, so the guidance and the gate cannot drift apart.
-_FR_VALIDATED = format_version(FREEROUTER_VALIDATED_MAX)
+_FR_VALIDATED = validated_description()
 
 NOTES: tuple[Note, ...] = (
     Note(
@@ -247,16 +247,21 @@ NOTES: tuple[Note, ...] = (
         priority=Priority.MEDIUM,
         kind=NoteKind.TACTIC,
         summary=(
-            f"FreeRouter newer than {_FR_VALIDATED} is not validated here and "
-            "FreeRouter 2.4.1 measured about 2x slower — autoroute results carry "
+            f"FreeRouter versions other than {_FR_VALIDATED} are not validated here "
+            "and FreeRouter 2.4.1 measured about 2x slower — autoroute results carry "
             "a `freerouter` field; if its status is 'newer_than_validated', expect "
-            f"long runs or use {_FR_VALIDATED}."
+            "long runs or use a validated version."
         ),
         detail=(
-            f"The integration suite is validated against FreeRouter up to "
-            f"{_FR_VALIDATED}. On the full suite FreeRouter 2.4.1 took about 2.1x as "
-            "long as 2.2.3 and tripped five test timeouts (issue #140); it routed "
-            "correctly, only slowly. Versions in between are unmeasured. "
+            f"The integration suite is validated against FreeRouter {_FR_VALIDATED}. "
+            "On the full suite FreeRouter 2.4.1 took about 2.1x as long as 2.2.3 and "
+            "tripped five test timeouts (issue #140); it routed correctly, only "
+            "slowly. FreeRouter 2.6.0 at its defaults is about 1.4x on the suite and "
+            "7.5x on the densest board (six fallback strategies plus an optimizer), so "
+            "kicad-mcp starts it with --router.autorouter.fallback_strategies=none "
+            "and --router.optimizer.enabled=false, which brings it level with 2.2.3 "
+            "(this also means no post-route optimizer). Versions between 2.2.3 and "
+            "2.6.0 are unmeasured. "
             "autoroute(operation='start') returns a `freerouter` field in its submit "
             "response, so you can check it BEFORE the job's minutes are spent; "
             "autoroute(operation='run'), build_pcb_from_schematic and "
@@ -264,8 +269,8 @@ NOTES: tuple[Note, ...] = (
             "{version, status, validated_max, warning}; status is 'validated', "
             "'newer_than_validated' or 'unknown' (version banner unreadable — no "
             "warning is raised for unknown). If the newer version is not what the user "
-            "intended, point FREEROUTER_JAR at a validated jar. A version newer than "
-            "the validated one is a warning, not an error: nothing is refused."
+            "intended, point FREEROUTER_JAR at a validated jar. An unvalidated version "
+            "is a warning, not an error: nothing is refused."
         ),
         tags=("autoroute",),
         addresses=(

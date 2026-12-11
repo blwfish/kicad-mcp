@@ -2,9 +2,12 @@
 warning when it is newer than what the integration suite has been validated against
 (FreeRouter 2.4.1 ran ~2.1x slower and tripped five test timeouts; issue #140).
 
-Threshold: ``version > FREEROUTER_VALIDATED_MAX`` (2.2.3).  The boundary is pinned at
-value / just-below / just-above, plus the cases where a string comparison would be
-wrong (2.10.0 vs 2.2.3).
+Thresholds, each pinned at value / just-below / just-above:
+  * ``version > FREEROUTER_VALIDATED_MAX`` (2.6.0)            -> newer
+  * ``FREEROUTER_OLD_SERIES_MAX < version < ..._MAX`` (2.2.3..2.6.0, exclusive) -> newer
+    (the unvalidated gap: a plain ``> MAX`` test would call 2.4.1 "validated")
+  * ``version >= FREEROUTER_SPEED_FLAGS_MIN`` (2.6.0)          -> speed flags sent
+plus the cases where a string comparison would be wrong (2.10.0 vs 2.6.0).
 """
 
 import subprocess
@@ -71,12 +74,15 @@ def test_parse_banner_first_info_banner_wins_over_a_later_one():
 # --- classify_version: the validated-max boundary -----------------------------
 
 @pytest.mark.parametrize("version, expected", [
-    ((2, 2, 2), fv.STATUS_VALIDATED),     # just below
-    ((2, 2, 3), fv.STATUS_VALIDATED),     # AT the validated maximum (contract: not newer)
-    ((2, 2, 4), fv.STATUS_NEWER),         # just above (the version the docs recommend!)
+    ((2, 2, 2), fv.STATUS_VALIDATED),     # just below the old series' maximum
+    ((2, 2, 3), fv.STATUS_VALIDATED),     # AT the old series' maximum (contract: validated)
+    ((2, 2, 4), fv.STATUS_NEWER),         # just above it: inside the unvalidated gap
     ((2, 3, 0), fv.STATUS_NEWER),
-    ((2, 4, 1), fv.STATUS_NEWER),         # the measured-slow release
-    ((2, 10, 0), fv.STATUS_NEWER),        # numeric, not lexicographic: "2.10.0" < "2.2.3" as text
+    ((2, 4, 1), fv.STATUS_NEWER),         # the measured-slow release: BELOW the max, still not validated
+    ((2, 5, 9), fv.STATUS_NEWER),         # just below the new maximum
+    ((2, 6, 0), fv.STATUS_VALIDATED),     # AT the new maximum (validated, with the speed flags)
+    ((2, 6, 1), fv.STATUS_NEWER),         # just above it
+    ((2, 10, 0), fv.STATUS_NEWER),        # numeric, not lexicographic: "2.10.0" < "2.6.0" as text
     ((3, 0, 0), fv.STATUS_NEWER),
     ((2, 1, 0), fv.STATUS_VALIDATED),
     ((1, 9, 0), fv.STATUS_VALIDATED),
@@ -86,8 +92,49 @@ def test_classify(version, expected):
     assert fv.classify_version(version) == expected
 
 
-def test_validated_max_is_the_documented_baseline():
-    assert fv.FREEROUTER_VALIDATED_MAX == (2, 2, 3)
+def test_validated_constants_are_the_documented_baselines():
+    assert fv.FREEROUTER_OLD_SERIES_MAX == (2, 2, 3)
+    assert fv.FREEROUTER_VALIDATED_MAX == (2, 6, 0)
+    assert fv.FREEROUTER_SPEED_FLAGS_MIN == (2, 6, 0)
+
+
+def test_the_unvalidated_gap_is_not_empty_and_sits_below_the_maximum():
+    """Guards the constants against being edited into a state where the gap rule is dead."""
+    assert fv.FREEROUTER_OLD_SERIES_MAX < fv.FREEROUTER_VALIDATED_MAX
+
+
+def test_validated_description_follows_the_constants(monkeypatch):
+    assert fv.validated_description() == "2.2.3 and older, or 2.6.0 with the speed flags"
+    monkeypatch.setattr(fv, "FREEROUTER_VALIDATED_MAX", (9, 8, 7))
+    assert "9.8.7" in fv.validated_description()
+
+
+# --- speed_flags: the version gate ---------------------------------------------
+
+@pytest.mark.parametrize("version, sent", [
+    (None, False),          # unknown version: never guess
+    ((2, 1, 0), False),
+    ((2, 2, 3), False),     # the old pin: byte-identical command line to before
+    ((2, 4, 1), False),
+    ((2, 5, 9), False),     # just below the minimum
+    ((2, 6, 0), True),      # AT the minimum (non-strict >=)
+    ((2, 6, 1), True),      # just above
+    ((2, 10, 0), True),     # numeric, not lexicographic
+])
+def test_speed_flags_gate(version, sent):
+    assert fv.speed_flags(version) == (list(fv.SPEED_FLAGS) if sent else [])
+
+
+def test_speed_flags_are_exactly_the_two_measured_flags():
+    """Pins the values: they are what the 445 s / 8.8 s measurements used."""
+    assert fv.SPEED_FLAGS == ("--router.autorouter.fallback_strategies=none",
+                              "--router.optimizer.enabled=false")
+
+
+def test_speed_flags_returns_a_fresh_list():
+    a = fv.speed_flags((2, 6, 0))
+    a.append("--mutated")
+    assert "--mutated" not in fv.speed_flags((2, 6, 0))
 
 
 # --- probe_version -------------------------------------------------------------
@@ -152,13 +199,19 @@ def jar(tmp_path):
 def test_info_validated_has_no_warning(jar):
     info = fv.freerouter_version_info(str(jar), lambda: (2, 2, 3))
     assert info == {"version": "2.2.3", "status": fv.STATUS_VALIDATED,
-                    "validated_max": "2.2.3", "warning": None}
+                    "validated_max": "2.6.0", "warning": None}
 
 
-def test_info_newer_carries_a_warning_naming_both_versions(jar):
+def test_info_the_new_maximum_is_validated_with_no_warning(jar):
+    info = fv.freerouter_version_info(str(jar), lambda: (2, 6, 0))
+    assert info["status"] == fv.STATUS_VALIDATED and info["warning"] is None
+
+
+def test_info_unvalidated_carries_a_warning_naming_the_validated_versions(jar):
     info = fv.freerouter_version_info(str(jar), lambda: (2, 4, 1))
     assert info["status"] == fv.STATUS_NEWER and info["version"] == "2.4.1"
-    assert "2.4.1" in info["warning"] and "2.2.3" in info["warning"] and "#140" in info["warning"]
+    w = info["warning"]
+    assert "2.4.1" in w and "2.2.3" in w and "2.6.0" in w and "#140" in w
 
 
 def test_info_unknown_when_banner_unreadable(jar):
@@ -212,10 +265,42 @@ def test_info_logs_the_warning_once_not_on_every_call(jar, caplog):
     caplog.set_level("WARNING", logger=fv.logger.name)
     for _ in range(3):
         fv.freerouter_version_info(str(jar), lambda: (2, 4, 1))
-    assert sum("newer than the newest version" in r.getMessage() for r in caplog.records) == 1
+    assert sum("is not one this project's integration suite" in r.getMessage()
+               for r in caplog.records) == 1
 
 
 def test_info_does_not_log_for_a_validated_version(jar, caplog):
     caplog.set_level("WARNING", logger=fv.logger.name)
     fv.freerouter_version_info(str(jar), lambda: (2, 2, 3))
     assert not caplog.records
+
+
+# --- resolve_version -----------------------------------------------------------
+
+def test_resolve_version_returns_the_probed_tuple_and_caches_it(jar):
+    probe = MagicMock(return_value=(2, 6, 0))
+    assert fv.resolve_version(str(jar), probe) == (2, 6, 0)
+    assert fv.resolve_version(str(jar), probe) == (2, 6, 0)
+    assert probe.call_count == 1
+
+
+@pytest.mark.parametrize("path", ["", "/definitely/not/a/jar.jar"])
+def test_resolve_version_for_a_missing_jar_is_none_and_runs_nothing(path):
+    probe = MagicMock()
+    assert fv.resolve_version(path, probe) is None
+    probe.assert_not_called()
+
+
+def test_resolve_version_unreadable_banner_is_none_and_not_cached(jar):
+    probe = MagicMock(side_effect=[None, (2, 6, 0)])
+    assert fv.resolve_version(str(jar), probe) is None
+    assert fv.resolve_version(str(jar), probe) == (2, 6, 0)
+
+
+def test_resolve_version_and_info_share_one_cache(jar):
+    """The command builder and the tool result must agree on the version without
+    probing twice (each probe is a ~1-2 s JVM start)."""
+    probe = MagicMock(return_value=(2, 6, 0))
+    fv.freerouter_version_info(str(jar), probe)
+    assert fv.resolve_version(str(jar), probe) == (2, 6, 0)
+    assert probe.call_count == 1

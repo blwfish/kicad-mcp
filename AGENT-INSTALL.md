@@ -61,7 +61,9 @@ The FreeRouter autorouter.
 > **⚠️ Version matters — use v2.2.3.**
 > v2.2.3 is **10–30× faster** than v2.1.0 and produces **deterministic results** (same board, same result every run). v2.1.0 is non-deterministic — the same board can route to 1 unrouted connection one run and 13 the next, depending on JVM timing. If you're on v2.1.0, upgrade to v2.2.3.
 >
-> **Don't go newer yet.** v2.2.3 is the newest version this project's integration suite is validated against. v2.4.1 routed correctly but took about **2× as long** on the full suite and tripped test timeouts (issue #140); versions in between are unmeasured. If you run a newer one, autoroute results carry a `freerouter` field with `status: "newer_than_validated"` and a warning.
+> **Don't go newer than v2.6.0, and don't use v2.3–v2.5.** This project's integration suite is validated against v2.2.3 and, with the flags below, v2.6.0. v2.4.1 routed correctly but took about **2× as long** on the full suite and tripped test timeouts (issue #140); the other versions in between are unmeasured. If you run an unvalidated version, autoroute results carry a `freerouter` field with `status: "newer_than_validated"` and a warning.
+>
+> **v2.6.0 is validated only with two flags, which kicad-mcp adds for you** (`--router.autorouter.fallback_strategies=none --router.optimizer.enabled=false`). At its defaults v2.6.0 runs the main routing pass plus six fallback strategies and then an optimizer stage: about 1.4× the time on the suite and 7.5× on the densest board. With the flags it ran the full suite in 445 s against 568 s for v2.2.3, with the same routing-quality bounds met. The cost is that it never runs the post-route optimizer (v2.2.3 has none either). If you drive FreeRouter yourself outside kicad-mcp, pass the flags yourself. v2.2.3 remains the documented default below because determinism ("same board, same result every run") has been checked on it and not yet on v2.6.0.
 
 Download v2.2.3:
 

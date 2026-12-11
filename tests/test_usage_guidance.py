@@ -162,13 +162,13 @@ class TestFreerouterVersionNote:
         """Change the gate and the guidance changes with it (no hand-copied '2.2.3')."""
         from kicad_mcp.tools import usage_guidance as ug
         from kicad_mcp.utils import freerouter_version as fv
-        assert "2.2.3" in self._note().summary
+        assert "2.6.0" in self._note().summary and "2.2.3" in self._note().summary
         monkeypatch.setattr(fv, "FREEROUTER_VALIDATED_MAX", (9, 8, 7))
         try:
             importlib.reload(ug)
             note = next(n for n in ug.NOTES if n.id == self._ID)
             assert "9.8.7" in note.summary and "9.8.7" in note.detail
-            assert "2.2.3" not in note.summary.replace("2.2.3 on", "")  # only the measured comparison
+            assert "2.6.0" not in note.summary  # the validated text is derived, not copied
         finally:
             monkeypatch.undo()
             importlib.reload(ug)
@@ -177,8 +177,8 @@ class TestFreerouterVersionNote:
                                          "which FreeRouter version"])
     def test_findable_by_symptom(self, guidance_server, symptom):
         out = _get_guidance_fn(guidance_server)(operation="find", problem=symptom)
-        assert "FreeRouter newer" in str(out)
+        assert "FreeRouter versions other than" in str(out)
 
     def test_listed_under_the_autoroute_tactics_topic(self, guidance_server):
         out = _get_guidance_fn(guidance_server)(operation="tactics", topic="autoroute")
-        assert "FreeRouter newer" in str(out)
+        assert "FreeRouter versions other than" in str(out)
