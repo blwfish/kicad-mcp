@@ -139,6 +139,22 @@ def test_the_optimizer_is_throttled_not_disabled():
     assert any(f.startswith("--router.optimizer.improvement_threshold=") for f in fv.SPEED_FLAGS)
 
 
+@pytest.mark.parametrize("version, expected", [
+    (None, []),
+    ((2, 2, 3), []),
+    ((2, 5, 9), []),
+    ((2, 6, 0), ["--router.optimizer.improvement_threshold=5"]),   # fallbacks left ON
+    ((2, 6, 1), ["--router.optimizer.improvement_threshold=5"]),
+])
+def test_full_search_keeps_the_optimizer_throttle_but_not_the_fallback_off_switch(version, expected):
+    assert fv.speed_flags(version, full_search=True) == expected
+
+
+def test_full_search_never_contains_the_fallbacks_off_flag():
+    assert fv.FALLBACKS_OFF_FLAG not in fv.speed_flags((2, 6, 0), full_search=True)
+    assert fv.FALLBACKS_OFF_FLAG in fv.speed_flags((2, 6, 0), full_search=False)
+
+
 def test_speed_flags_returns_a_fresh_list():
     a = fv.speed_flags((2, 6, 0))
     a.append("--mutated")

@@ -62,6 +62,18 @@ class TestFreerouterCmd:
         assert "--usage_and_diagnostic_data.disable_analytics=true" in cmd
         assert "--gui.enabled=false" in cmd
 
+    def test_full_search_keeps_the_optimizer_throttle_and_drops_the_fallbacks_off_flag(self):
+        cmd = _freerouter_cmd("/usr/bin/java", "/x/fr.jar", "/x/b.dsn", "/x/b.ses",
+                              version=(2, 6, 0), full_search=True)
+        assert "--router.optimizer.improvement_threshold=5" in cmd
+        assert "--router.autorouter.fallback_strategies=none" not in cmd
+
+    def test_full_search_is_a_no_op_below_2_6_0(self):
+        a = _freerouter_cmd("/usr/bin/java", "/x/fr.jar", "/x/b.dsn", "/x/b.ses", version=(2, 2, 3))
+        b = _freerouter_cmd("/usr/bin/java", "/x/fr.jar", "/x/b.dsn", "/x/b.ses",
+                            version=(2, 2, 3), full_search=True)
+        assert a == b
+
     def test_default_call_is_unchanged(self):
         """Callers that pass no version (the version probe) get the pre-flag command line."""
         assert self._cmd() == _freerouter_cmd("/usr/bin/java", "/x/fr.jar", "/x/b.dsn",
@@ -577,6 +589,131 @@ class TestFreerouterVersionWiring:
         assert result["freerouter"]["status"] == status
         assert (result["freerouter"]["warning"] is not None) is warned
         assert result["freerouter_jar"] == jar        # existing key unchanged
+
+
+class TestEscalation:
+    """Fast passes (FreeRouter >= 2.6.0: fallbacks off) leave a board partly unrouted ->
+    ONE extra full-search pass; the best-of selection then picks.  Measured basis: a
+    160-net 4-layer board went 6 unrouted -> 0 only with the fallbacks on, while on nine
+    2-layer boards they changed nothing.  Boundary: escalate when best > 0 (not >= 0, not
+    on None)."""
+
+    @pytest.fixture
+    def jar(self, tmp_path):
+        from kicad_mcp.utils import freerouter_version as fv
+        fv._version_cache.clear()
+        p = tmp_path / "freerouting-test.jar"
+        p.write_bytes(b"jar")
+        yield str(p)
+        fv._version_cache.clear()
+
+    def _run(self, jar, tmp_path, version, measures, passes=1, pass_status=None, real_dsn=False):
+        """Run _run_full_autoroute with FreeRouter mocked.  *measures* maps a pass's
+        ordinal call number (1-based, in call order) to its measured unconnected count."""
+        from kicad_mcp.tools.pcb_autoroute import _run_full_autoroute
+        calls = []
+
+        def fake_pass(java, jar_path, dsn, ses, work_dir, timeout, job_id=None, full_search=False):
+            calls.append({"dsn": dsn, "ses": ses, "full": full_search})
+            status = (pass_status or {}).get(len(calls), "ok")
+            return {"status": status} if status == "ok" else {"status": status, "error": "boom"}
+
+        def fake_measure(pcb, ses):
+            idx = [c["ses"] for c in calls].index(ses) + 1
+            return measures[idx]
+
+        def touch(pcb, dsn, remove_zones):
+            if real_dsn:
+                from pathlib import Path
+                Path(dsn).write_text(
+                    (Path(__file__).parent / "fixtures" / "dsn" / "firmware_esp32dev_a.dsn").read_text())
+            else:
+                open(dsn, "w").close()
+            return {"status": "ok", "dsn_exported": True, "zones_removed": 0}
+
+        imported = {}
+
+        def fake_import(pcb, ses, remove_zones):
+            imported["ses"] = ses
+            return {"status": "ok", "tracks": 1, "vias": 0, "net_count": 1,
+                    "unconnected_after_routing": 0, "zones_removed": 0}
+
+        with patch("kicad_mcp.tools.pcb_autoroute._export_dsn", side_effect=touch), \
+                patch("kicad_mcp.tools.pcb_autoroute._run_freerouter_pass", side_effect=fake_pass), \
+                patch("kicad_mcp.tools.pcb_autoroute._measure_ses_unconnected", side_effect=fake_measure), \
+                patch("kicad_mcp.tools.pcb_autoroute._import_ses", side_effect=fake_import), \
+                patch("kicad_mcp.tools.pcb_autoroute.probe_version", return_value=version):
+            result = _run_full_autoroute(
+                pcb_path=str(tmp_path / "b.kicad_pcb"), jar_path=jar,
+                java_path="/usr/bin/java", passes=passes, remove_zones=False)
+        return result, calls, imported
+
+    def test_leftover_unrouted_triggers_one_full_search_pass_that_can_win(self, jar, tmp_path):
+        r, calls, imported = self._run(jar, tmp_path, (2, 6, 0), {1: 6, 2: 0})
+        assert [c["full"] for c in calls] == [False, True]
+        assert calls[1]["dsn"] == calls[0]["dsn"]            # same (canonical) DSN as pass 1
+        assert r["escalated"] is True and r["passes_run"] == 2
+        assert [p["search"] for p in r["pass_results"]] == ["fast", "full"]
+        assert r["pass_results"][1]["pass"] == 2 and r["pass_results"][1]["unconnected"] == 0
+        assert imported["ses"] == calls[1]["ses"]            # the escalated result was kept
+
+    def test_no_escalation_when_the_fast_pass_completes(self, jar, tmp_path):
+        r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {1: 0})
+        assert len(calls) == 1 and r["escalated"] is False
+        assert [p["search"] for p in r["pass_results"]] == ["fast"]
+
+    def test_threshold_is_one_unconnected_net(self, jar, tmp_path):
+        """0 -> no escalation (above); exactly 1 -> escalates (value); pinned both sides."""
+        assert self._run(jar, tmp_path, (2, 6, 0), {1: 0})[0]["escalated"] is False
+        assert self._run(jar, tmp_path, (2, 6, 0), {1: 1, 2: 1})[0]["escalated"] is True
+
+    def test_a_worse_escalation_does_not_replace_the_fast_result(self, jar, tmp_path):
+        r, calls, imported = self._run(jar, tmp_path, (2, 6, 0), {1: 3, 2: 5})
+        assert r["escalated"] is True
+        assert imported["ses"] == calls[0]["ses"]
+
+    def test_a_tie_keeps_the_earlier_fast_result(self, jar, tmp_path):
+        """Pins current behavior: min() takes the first of equal counts, so the cheaper
+        fast pass wins a tie."""
+        r, calls, imported = self._run(jar, tmp_path, (2, 6, 0), {1: 3, 2: 3})
+        assert imported["ses"] == calls[0]["ses"]
+
+    @pytest.mark.parametrize("version", [None, (2, 2, 3), (2, 5, 9)])
+    def test_no_escalation_without_the_speed_flags(self, jar, tmp_path, version):
+        """Old/unknown FreeRouter runs its own defaults; there is nothing to escalate to."""
+        r, calls, _ = self._run(jar, tmp_path, version, {1: 3})
+        assert len(calls) == 1 and r["escalated"] is False
+        assert r["pass_results"][0]["search"] == "default"
+
+    def test_unmeasurable_result_does_not_escalate(self, jar, tmp_path):
+        r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {1: None})
+        assert len(calls) == 1 and r["escalated"] is False
+
+    def test_failed_fast_pass_does_not_escalate(self, jar, tmp_path):
+        r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {}, pass_status={1: "timeout"})
+        assert len(calls) == 1 and r.get("error")
+
+    def test_a_failed_escalation_pass_keeps_the_fast_result(self, jar, tmp_path):
+        r, calls, imported = self._run(jar, tmp_path, (2, 6, 0), {1: 4}, pass_status={2: "timeout"})
+        assert r["escalated"] is True and r["pass_results"][1]["status"] == "timeout"
+        assert "unconnected" not in r["pass_results"][1]
+        assert imported["ses"] == calls[0]["ses"]
+
+    def test_escalation_uses_the_canonical_reordered_dsn_not_the_raw_export(self, jar, tmp_path):
+        """With a DSN that can be reordered, pass 1 runs on the canonical-order file
+        (<name>_pass1.dsn), NOT the raw export; the escalation must reuse that file so
+        its result is comparable with pass 1.  (With an empty DSN both are the same
+        path, which hides a mix-up -- so this uses a real fixture.)"""
+        r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {1: 4, 2: 0}, real_dsn=True)
+        assert calls[0]["dsn"].endswith("_pass1.dsn")
+        assert calls[1]["dsn"] == calls[0]["dsn"]
+        assert r["pass_results"][0]["dsn_order"] == "canonical"
+
+    def test_escalation_runs_once_after_all_the_fast_passes(self, jar, tmp_path):
+        r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {1: 4, 2: 3, 3: 4, 4: 2}, passes=3)
+        assert [c["full"] for c in calls] == [False, False, False, True]
+        assert r["passes_run"] == 4 and r["pass_results"][3]["pass"] == 4
+        assert calls[3]["dsn"] == calls[0]["dsn"]
 
 
 class TestAutorouteUnknownOperation:

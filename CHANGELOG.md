@@ -27,9 +27,14 @@ All notable changes to kicad-mcp are documented here.
   fallback strategies and a full optimizer after the main pass: 1.4x the
   integration suite and 7.5x on the densest board (786 s vs 104 s on 2.2.3);
   with the flags the suite takes 645 s vs 568 s (the densest board 221 s vs
-  104 s, under its 360 s test cap). The first flag is not in FreeRouter's own docs. **The output differs from
-  2.2.3, not just the speed:** across nine boards 2.6.0 routes boards that 2.2.3
-  leaves with 1-2 connections unrouted and uses ~3-4% less copper, but uses
+  104 s, under its 360 s test cap). The first flag is not in FreeRouter's own docs. The fallbacks matter on hard boards
+  (a 4-layer, 160-net board went 6 unrouted to 0 with them, at ~3x the time), so
+  when the best fast pass leaves anything unrouted, autoroute runs **one** extra
+  full-search pass with them on; results carry `escalated` and each pass a `search`
+  (`fast`, `full` or `default`). With escalation the suite takes 770 s (1.36x
+  2.2.3) on a loaded machine. **The output differs from
+  2.2.3, not just the speed:** across eleven boards 2.6.0 routes boards that 2.2.3
+  leaves with 1-9 connections unrouted and uses ~3-4% less copper, but uses
   31-43% more vias (362 vs 268 in total with these flags; ~383 with the
   optimizer off). 2.2.3 stays the documented default. FreeRouter 2.3-2.5 still
   report `newer_than_validated` (2.4.1 measured ~2x slower), and so does anything

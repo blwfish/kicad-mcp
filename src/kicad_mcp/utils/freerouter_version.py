@@ -17,8 +17,9 @@ Why warn at all: on the full integration suite FreeRouter 2.4.1 took ~2.1x as lo
 2.2.3 and tripped five pytest-timeouts (issue #140).  2.6.0 at its defaults is still ~1.4x
 on the suite and ~7.5x on the densest board: after the main run it tries six fallback
 routing strategies, then runs an optimizer stage.  With the two ``SPEED_FLAGS`` below the
-full suite took 645 s against 568 s for 2.2.3 (1.14x; the densest board, audio_s3, 221 s
-against 104 s, under its 360 s cap), and with the optimizer disabled instead 445-517 s.  So
+full suite took 645 s against 568 s for 2.2.3 before the escalation pass below was added
+(1.14x), and 770 s with it (1.36x; audio_s3 309 s against its 360 s cap, measured while an
+unrelated Rust build loaded the machine to load average ~30, so treat as an upper bound).  So
 2.6.0 is validated *with those flags* (suite passes 58/58), which
 :func:`speed_flags` supplies from one place.  Versions between 2.2.3 and 2.6.0 are
 unmeasured; newer than 2.6.0 are unvalidated.
@@ -26,7 +27,9 @@ unmeasured; newer than 2.6.0 are unvalidated.
 2.6.0 and 2.2.3 are NOT equivalent in output.  Measured on 9 boards (first-pass runs):
 2.6.0 completes boards that 2.2.3 leaves with 1-2 unrouted connections, and uses less
 copper (~3-4%), but uses 31-43% MORE vias (352-383 vs 268 in total, depending on the
-optimizer setting).  The optimizer threshold below trades that against time.
+optimizer setting).  The optimizer threshold below trades that against time.  Two 4-layer
+boards (mr-esp32 pullman_c3, 160 nets; power_board) agree: 2.2.3 left 9 and 7 unrouted,
+2.6.0 left 0 and 0 (with escalation), with 12-48% more vias.
 """
 
 import logging
@@ -57,10 +60,14 @@ FREEROUTER_OLD_SERIES_MAX: Version = (2, 2, 3)
 # and confirmed it in the source).  What they do on 2.6.0, measured on 9 boards:
 #
 #   fallback_strategies=none   Skips the six fallback routing strategies that otherwise
-#       run after the main pass.  On every board tested the result (vias, length,
-#       bends, unrouted) was identical with and without them; the extra time was ~42 s
-#       of 78 s on the densest board.  Costs nothing measurable here -- but only 9
-#       small boards, so a harder board might lose a completion the fallbacks find.
+#       run after the main pass.  On the nine 2-layer boards the result (vias, length,
+#       bends, unrouted) was identical with and without them, and they were ~42 s of
+#       78 s on the densest.  On a 4-layer 160-net board (pullman_c3) they MATTER: 6
+#       unrouted with them off, 0 with them on, at 236 s vs 83 s.  So the normal passes
+#       run with them off, and when the best pass leaves anything unrouted ONE extra
+#       full-search pass (fallbacks on) is run -- see speed_flags(full_search=True) and
+#       _run_full_autoroute.  Measured: pullman_c3 278 s -> 0 unrouted; power_board
+#       (4-layer, 61 parts) 7.6 s, no escalation needed.
 #   optimizer.improvement_threshold=5   Stops the post-route optimizer when a pass
 #       improves the board by less than 5% (default 2.5).  Totals over 9 boards:
 #           optimizer off        45 s   383 vias   11267 mm
@@ -77,10 +84,9 @@ FREEROUTER_OLD_SERIES_MAX: Version = (2, 2, 3)
 # FreeRouter only WARNs on an unknown ``--router.*`` property (checked on 2.2.3 and
 # 2.6.0), so a renamed flag degrades to "slow", not "broken" -- but we still send them
 # only to the versions they were measured on.
-SPEED_FLAGS: Tuple[str, ...] = (
-    "--router.autorouter.fallback_strategies=none",
-    "--router.optimizer.improvement_threshold=5",
-)
+FALLBACKS_OFF_FLAG = "--router.autorouter.fallback_strategies=none"
+OPTIMIZER_THRESHOLD_FLAG = "--router.optimizer.improvement_threshold=5"
+SPEED_FLAGS: Tuple[str, ...] = (FALLBACKS_OFF_FLAG, OPTIMIZER_THRESHOLD_FLAG)
 FREEROUTER_SPEED_FLAGS_MIN: Version = (2, 6, 0)
 
 # Closed vocabulary for the ``status`` field (consumers branch on these, not on text).
@@ -133,14 +139,22 @@ def validated_description() -> str:
             f"{format_version(FREEROUTER_VALIDATED_MAX)} with the speed flags")
 
 
-def speed_flags(version: Optional[Version]) -> list:
+def speed_flags(version: Optional[Version], full_search: bool = False) -> list:
     """The extra command-line flags to send to a FreeRouter of *version*.
 
     ``version is None`` (probe failed / banner unreadable) -> no flags: we do not guess.
     Boundary is non-strict: exactly FREEROUTER_SPEED_FLAGS_MIN gets them.
+
+    *full_search* is the escalation pass: the optimizer throttle stays, but the fallback
+    strategies are left ON (FreeRouter's default).  On a 4-layer, 160-net board the
+    fallbacks took 6 leftover unrouted connections to 0 (236 s against 83 s) while on
+    the nine 2-layer boards they changed nothing, so they run only when a fast pass
+    left something unrouted.
     """
     if version is None or version < FREEROUTER_SPEED_FLAGS_MIN:
         return []
+    if full_search:
+        return [OPTIMIZER_THRESHOLD_FLAG]
     return list(SPEED_FLAGS)
 
 

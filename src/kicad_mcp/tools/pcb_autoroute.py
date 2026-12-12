@@ -40,6 +40,11 @@ from kicad_mcp.utils.keepout_helpers import (
 from kicad_mcp.utils.path_validation import validate_project_path
 from kicad_mcp.utils.pcb_lock import busy_error, pcb_write_lock
 
+# Closed vocabulary for each pass's ``search`` field (consumers branch on these).
+SEARCH_FAST = "fast"        # speed flags on (FreeRouter >= 2.6.0): fallbacks off, optimizer throttled
+SEARCH_FULL = "full"        # escalation pass: fallbacks on, optimizer throttled
+SEARCH_DEFAULT = "default"  # no speed flags (older or unknown FreeRouter): FreeRouter's own defaults
+
 logger = logging.getLogger(__name__)
 
 # KiCad internal class names for track/via discrimination.
@@ -359,6 +364,7 @@ print(json.dumps({"status": "ok", "unconnected": unconnected}))
 def _freerouter_cmd(
     java_path: str, jar_path: str, dsn_path: str, ses_path: str,
     version: Optional[Version] = None,
+    full_search: bool = False,
 ) -> list[str]:
     """Build the headless FreeRouter (Freerouting v2) invocation.
 
@@ -389,7 +395,7 @@ def _freerouter_cmd(
         "-do", ses_path,
         "--gui.enabled=false",
         "--usage_and_diagnostic_data.disable_analytics=true",
-        *speed_flags(version),
+        *speed_flags(version, full_search=full_search),
     ]
 
 
@@ -417,8 +423,12 @@ def _run_freerouter_pass(
     work_dir: str,
     timeout: float,
     job_id: Optional[str] = None,
+    full_search: bool = False,
 ) -> Dict[str, Any]:
     """Run a single FreeRouter pass.  Returns pass result dict.
+
+    *full_search* leaves FreeRouter's fallback routing strategies on (the escalation
+    pass); see ``speed_flags``.
 
     If *job_id* is given, the subprocess PID is stored in
     ``_autoroute_jobs[job_id]["pid"]`` so cancel_autoroute can kill it.
@@ -426,6 +436,7 @@ def _run_freerouter_pass(
     cmd = _freerouter_cmd(
         java_path, jar_path, dsn_path, ses_path,
         version=resolve_version(jar_path, lambda: _probe_jar_version(java_path, jar_path)),
+        full_search=full_search,
     )
 
     proc = subprocess.Popen(
@@ -531,6 +542,12 @@ def _run_full_autoroute(
         # read from KiCad's own connectivity engine; we keep the lowest.
         pass_meas: list[tuple[str, Optional[int]]] = []
         pass_results: list[dict] = []
+        # Does this jar get the version-gated speed flags (see utils/freerouter_version)?
+        # Decides the per-pass `search` label and whether a leftover-unrouted board is
+        # escalated to a full-search pass below.
+        fr_version = resolve_version(jar_path, lambda: _probe_jar_version(java_path, jar_path))
+        fast_flags_active = bool(speed_flags(fr_version))
+        canonical_dsn = dsn_path
         # FreeRouter is a pure function of its DSN, but pcbnew exports the DSN's
         # components/nets/images in a different order on every run, and that
         # order alone changes the routing outcome.  Pin the order (see
@@ -576,6 +593,8 @@ def _run_full_autoroute(
                 pass_dsn = os.path.join(work_dir, f"{pcb_basename}_pass{pass_num}.dsn")
                 with open(pass_dsn, "w", encoding="utf-8") as fh:
                     fh.write(reordered)
+            if pass_num == 1:
+                canonical_dsn = pass_dsn
 
             logger.info("FreeRouter pass %d/%d (dsn order: %s)", pass_num, passes, dsn_order)
             result = _run_freerouter_pass(
@@ -588,6 +607,7 @@ def _run_full_autoroute(
 
             pass_result = {
                 "pass": pass_num, "status": result["status"], "dsn_order": dsn_order,
+                "search": SEARCH_FAST if fast_flags_active else SEARCH_DEFAULT,
             }
             if "error" in result:
                 pass_result["error"] = result["error"]
@@ -597,6 +617,51 @@ def _run_full_autoroute(
                 pass_result["unconnected"] = measured
                 pass_meas.append((pass_ses, measured))
             pass_results.append(pass_result)
+
+        # Escalation.  The fast passes skip FreeRouter's fallback routing strategies.
+        # On the nine 2-layer boards tested that cost nothing, but on a 4-layer board
+        # with 160 nets the fallbacks took 6 leftover unrouted connections to 0.  So if
+        # the best fast pass still left something unrouted, run ONE more pass with the
+        # fallbacks on (canonical DSN order) and let the same best-of selection pick.
+        # Only measured, non-zero results escalate: a board where every pass failed
+        # (best is None) would not be helped by searching harder.
+        escalated = False
+        if fast_flags_active:
+            _, best_so_far = _select_best_pass(pass_meas)
+            cancelled = False
+            if job_id:
+                with _autoroute_lock:
+                    job = _autoroute_jobs.get(job_id)
+                    cancelled = bool(job and job.get("status") == "cancelled")
+            if best_so_far is not None and best_so_far > 0 and not cancelled:
+                escalated = True
+                esc_num = len(pass_results) + 1
+                esc_ses = os.path.join(work_dir, f"{pcb_basename}_pass{esc_num}_full.ses")
+                if job_id:
+                    with _autoroute_lock:
+                        job = _autoroute_jobs.get(job_id)
+                        if job:
+                            job["current_pass"] = esc_num
+                logger.info(
+                    "Best fast pass left %d unconnected; running one full-search pass "
+                    "(fallback strategies on)", best_so_far)
+                result = _run_freerouter_pass(
+                    java_path, jar_path, canonical_dsn, esc_ses,
+                    work_dir, per_pass_timeout, job_id, full_search=True,
+                )
+                if result["status"] == "cancelled":
+                    return {"error": "Cancelled by user", "passes": pass_results}
+                esc_result = {
+                    "pass": esc_num, "status": result["status"],
+                    "dsn_order": "canonical", "search": SEARCH_FULL,
+                }
+                if "error" in result:
+                    esc_result["error"] = result["error"]
+                if result["status"] == "ok":
+                    measured = _measure_ses_unconnected(pcb_path, esc_ses)
+                    esc_result["unconnected"] = measured
+                    pass_meas.append((esc_ses, measured))
+                pass_results.append(esc_result)
 
         best_ses, best_unconnected = _select_best_pass(pass_meas)
         if best_ses is None:
@@ -656,6 +721,9 @@ def _run_full_autoroute(
             "net_count": import_result.get("net_count", 0),
             "unconnected_after_routing": unconnected,
             "passes_run": len(pass_results),
+            # True when the fast passes left something unrouted and one extra
+            # full-search pass (fallback strategies on) was run to try to finish it.
+            "escalated": escalated,
             # Fewest measured unconnected nets across the passes we kept — the
             # selection metric, equal to unconnected_after_routing for the
             # winning pass. None only if no pass could be measured.
