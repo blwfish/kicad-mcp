@@ -239,7 +239,10 @@ def courtyards_collide(fa, fb):
 # Edge.Cuts — h-autoroute-nudge).
 # Requires: pcbnew, and get_courtyard_bbox / signal_net_count from
 # COURTYARD_BBOX_TUPLE_HELPER. Overlap + containment are inlined so it carries
-# no other helper dependency. nudge_overlapping_footprints -> (count, refs).
+# no other helper dependency. nudge_overlapping_footprints -> (count, refs);
+# nudge_overlapping_footprints_detailed -> (count, refs, moves), where moves is one
+# {reference, from, to, rotation} per moved footprint (issue #197) -- the former is a
+# thin wrapper over the latter so there is ONE implementation of the nudge.
 # ---------------------------------------------------------------------------
 NUDGE_PLACEMENT_HELPER = """
 def _board_outline_mm(board):
@@ -251,10 +254,14 @@ def _board_outline_mm(board):
     return None
 
 
-def nudge_overlapping_footprints(board, spacing=0.5, max_passes=3, bbox_fn=None, collide_fn=None):
+def nudge_overlapping_footprints_detailed(board, spacing=0.5, max_passes=3, bbox_fn=None, collide_fn=None):
     # Move overlapping footprints apart, never outside the board outline, and
     # refresh each mover's bbox so later pairs in the same pass see the new
-    # position. Returns (move_count, moved_refs).
+    # position. Returns (move_count, moved_refs, moves): moves has one entry per
+    # footprint that moved -- {reference, from: [x, y] (position BEFORE the first
+    # nudge), to: [x, y] (position after the last), rotation (degrees, unchanged by
+    # the nudge)} -- in mm, sorted by reference, so a caller whose placement comes
+    # from a script can adopt the moves back into it.
     # bbox_fn(fp) -> (xmin, ymin, xmax, ymax) mm or None: the extent to separate.
     # Default (None) is the footprint courtyard, which is what drc(autofix) wants;
     # the autoroute preflight passes placement_extent_bbox instead.
@@ -273,6 +280,7 @@ def nudge_overlapping_footprints(board, spacing=0.5, max_passes=3, bbox_fn=None,
                                    and nb[2] <= outline[2] and nb[3] <= outline[3])
 
     moved_refs = []
+    moves = {}
     move_count = 0
     for _pass in range(max_passes):
         fp_data = []
@@ -322,10 +330,25 @@ def nudge_overlapping_footprints(board, spacing=0.5, max_passes=3, bbox_fn=None,
                     move_count += 1
                     moved = True
                     moved_refs.append(mover["ref"])
+                    rec = moves.get(mover["ref"])
+                    if rec is None:
+                        rot = mover["fp"].GetOrientationDegrees() if hasattr(mover["fp"], "GetOrientationDegrees") else None
+                        rec = {"reference": mover["ref"], "from": [round(old_x, 6), round(old_y, 6)],
+                               "rotation": rot}
+                        moves[mover["ref"]] = rec
+                    rec["to"] = [round(nx, 6), round(ny, 6)]
                     break
         if not moved:
             break
-    return move_count, moved_refs
+    return move_count, moved_refs, [moves[r] for r in sorted(moves)]
+
+
+def nudge_overlapping_footprints(board, spacing=0.5, max_passes=3, bbox_fn=None, collide_fn=None):
+    # (move_count, moved_refs): the original two-value form, for callers that only
+    # need counts (drc(autofix)). Delegates to the detailed form.
+    count, refs, _moves = nudge_overlapping_footprints_detailed(
+        board, spacing, max_passes, bbox_fn, collide_fn)
+    return count, refs
 """
 
 # ---------------------------------------------------------------------------

@@ -720,6 +720,10 @@ def _run_full_autoroute(
             "vias_after": import_result.get("vias", 0),
             "net_count": import_result.get("net_count", 0),
             "unconnected_after_routing": unconnected,
+            # `status` only says the pipeline ran and the SES imported ("ok" even with
+            # nets left open); `complete` is the success signal: True iff nothing is
+            # unconnected.  Callers that treat "ok" as "board finished" must read this.
+            "complete": unconnected == 0,
             "passes_run": len(pass_results),
             # True when the fast passes left something unrouted and one extra
             # full-search pass (fallback strategies on) was run to try to finish it.
@@ -958,7 +962,7 @@ spacing = params["spacing_mm"]
 
 # Separate the SAME extent the pre-route check measures (placement extent, not the
 # raw courtyard) so the fix cannot chase overlaps the check never reported.
-move_count, moved = nudge_overlapping_footprints(board, spacing, 3, placement_extent_bbox)
+move_count, moved, moves = nudge_overlapping_footprints_detailed(board, spacing, 3, placement_extent_bbox)
 if moved:
     board.Save(params["pcb_path"])
 
@@ -966,6 +970,7 @@ print(json.dumps({
     "status": "ok",
     "components_moved": len(set(moved)),
     "moved": sorted(set(moved)),
+    "moves": moves,
 }))
 """
     return run_pcbnew_script(script, params={
@@ -994,6 +999,9 @@ def _run_preflight(pcb_path: str) -> Dict[str, Any]:
             fix_result = _run_auto_fix_placement(pcb_path)
             preflight_info["auto_fix_applied"] = True
             preflight_info["components_moved"] = fix_result.get("components_moved", 0)
+            # Which footprints moved, and from/to (mm) -- issue #197. A script-generated
+            # placement must adopt these or the next regeneration reverts the nudge.
+            preflight_info["moves"] = fix_result.get("moves", [])
 
             # Re-check after fix
             recheck = _run_pre_route_check(pcb_path)
@@ -1426,7 +1434,17 @@ def register_pcb_autoroute_tools(mcp: FastMCP) -> None:
           run(pcb_path, freerouter_jar="", passes=1, remove_zones=True,
               net_classes=None)
               -> {status, pcb_path, tracks_after, vias_after, unconnected_after_routing,
-                  passes_run, best_unconnected, note, net_classes_applied?, preflight?}
+                  complete, escalated, passes_run, best_unconnected, note,
+                  net_classes_applied?, preflight?}
+              `status: "ok"` means the pipeline ran and the routes were imported, NOT
+              that the board is finished: check `complete` (True iff
+              unconnected_after_routing == 0) before treating the board as routed.
+              `preflight`, when present, says what the placement pre-check did before
+              routing. If it nudged footprints apart, `preflight.components_moved` is the
+              count and `preflight.moves` lists each as {reference, from: [x, y],
+              to: [x, y], rotation} in mm -- a script-generated placement must adopt
+              those or the next regeneration reverts them and the routing no longer
+              matches.
               Synchronous autoroute — waits for completion. Use for short
               routes. FreeRouter is non-deterministic; set passes > 1 to
               run multiple times and keep the best (fewest unconnected) result.
