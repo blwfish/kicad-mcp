@@ -20,6 +20,17 @@ All notable changes to kicad-mcp are documented here.
 
 ### Changed
 
+- **FreeRouter 2.6.0 can now connect a pad that sits against a footprint keepout.**
+  KiCad's rule areas have no clearance halo; FreeRouter's keepouts do, and the
+  mismatch made the ICS-43434 microphone's only ground pad (a ring around its
+  sound port, with a copper keepout in the hole) unreachable: one net unconnected on
+  every board carrying the footprint, sparse or dense. For FreeRouter >= 2.6.0 the
+  exported DSN now declares zero clearance for area obstacles
+  (`utils/dsn_rules.py`); boards without keepouts are byte-identical, and the
+  autoroute result reports `dsn_area_clearance`. Measured on a minimal mic
+  breakout: 3 unconnected -> 0, and KiCad DRC shows no clearance, hole-clearance or
+  keepout violation at the microphone. **FreeRouter 2.2.3 ignores the rule**, so on
+  the pinned default that pad is still left unconnected (`complete: false`).
 - **A bare-wire-pad connector style, `solder_pads`.** `board.yaml`'s `placement:`
   `connector:` now accepts `solder_pads` alongside `screw_terminal` (still the
   default), `pin_header` and `pluggable`: plated through-hole pads a flying lead is

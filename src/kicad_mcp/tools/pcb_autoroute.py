@@ -24,8 +24,10 @@ from fastmcp import FastMCP
 
 from kicad_mcp.utils.pcbnew_bridge import run_pcbnew_script
 from kicad_mcp.utils.dsn_order import reorder_dsn
+from kicad_mcp.utils.dsn_rules import add_zero_area_clearance
 from kicad_mcp.utils.freerouter_version import (
     Version,
+    area_clearance_rules_apply,
     freerouter_version_info,
     probe_version,
     resolve_version,
@@ -560,6 +562,18 @@ def _run_full_autoroute(
             logger.warning("Cannot read DSN for reordering (%s); using as exported", exc)
             raw_dsn = ""
 
+        # KiCad rule areas have no clearance halo; FreeRouter's keepouts do, which made
+        # the microphone's ring-shaped ground pad (inside its own sound-port keepout)
+        # unreachable.  For versions that honour it, declare area clearances of 0 so a
+        # keepout means what KiCad's means (utils/dsn_rules.py has the measurements).
+        dsn_area_clearance = False
+        if raw_dsn and area_clearance_rules_apply(fr_version):
+            edited, dsn_area_clearance = add_zero_area_clearance(raw_dsn)
+            if dsn_area_clearance:
+                raw_dsn = edited
+                with open(dsn_path, "w", encoding="utf-8") as fh:
+                    fh.write(edited)
+
         for pass_num in range(1, passes + 1):
             # Check cancellation before each pass
             if job_id:
@@ -729,6 +743,9 @@ def _run_full_autoroute(
             # True when the fast passes left something unrouted and one extra
             # full-search pass (fallback strategies on) was run to try to finish it.
             "escalated": escalated,
+            # True when the DSN given to FreeRouter had zero area-obstacle clearances added
+            # (FreeRouter >= 2.6.0 and the board has keepouts); see utils/dsn_rules.py.
+            "dsn_area_clearance": dsn_area_clearance,
             # Fewest measured unconnected nets across the passes we kept — the
             # selection metric, equal to unconnected_after_routing for the
             # winning pass. None only if no pass could be measured.
@@ -1440,11 +1457,17 @@ def register_pcb_autoroute_tools(mcp: FastMCP) -> None:
           run(pcb_path, freerouter_jar="", passes=1, remove_zones=True,
               net_classes=None)
               -> {status, pcb_path, tracks_after, vias_after, unconnected_after_routing,
-                  complete, escalated, passes_run, best_unconnected, note,
-                  net_classes_applied?, preflight?}
+                  complete, escalated, dsn_area_clearance, passes_run,
+                  best_unconnected, note, net_classes_applied?, preflight?}
               `status: "ok"` means the pipeline ran and the routes were imported, NOT
               that the board is finished: check `complete` (True iff
               unconnected_after_routing == 0) before treating the board as routed.
+              `dsn_area_clearance` is True when the router was told that a footprint
+              keepout has no clearance halo (as in KiCad): FreeRouter >= 2.6.0 on a
+              board with keepouts. Without it a pad against a keepout -- the ICS-43434
+              microphone's ring-shaped ground pad -- cannot be reached; FreeRouter
+              2.2.3 ignores the rule, so there that pad stays unconnected and
+              `complete` is False.
               `preflight`, when present, says what the placement pre-check did before
               routing. If it nudged footprints apart, `preflight.components_moved` is the
               count and `preflight.moves` lists each as {reference, from: [x, y],
