@@ -20,6 +20,14 @@ All notable changes to kicad-mcp are documented here.
 
 ### Changed
 
+- **Docs no longer say FreeRouter is non-deterministic.** `AGENT-INSTRUCTIONS.md`
+  and the `autoroute` / `build_pcb_from_schematic` tool descriptions said so, which
+  stopped being true when the DSN order was pinned: the same board gives the same
+  result every run. Checked byte-for-byte on FreeRouter 2.2.3 and 2.6.0 (with the
+  speed flags), three runs each on two boards. The result still depends on the
+  order the board is presented in, which is why `passes > 1` helps; the text now
+  says that. `AGENT-INSTRUCTIONS.md` also explains `complete`, `escalated` and
+  `preflight.moves`.
 - **The pre-route board-edge check judges a footprint by its pads, not its full
   bounding box (#198).** The full box includes the antenna keepout rule area
   (an ESP32 module: 20 mm past the edge), silk/fab outlines and connector bodies,

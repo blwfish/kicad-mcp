@@ -1414,7 +1414,7 @@ def register_pcb_autoroute_tools(mcp: FastMCP) -> None:
     @mcp.tool(
         annotations={
             # run/start clear zones and replace routing with FreeRouter's
-            # (non-deterministic) output; a total FreeRouter failure now
+            # output; a total FreeRouter failure now
             # leaves pcb_path untouched (see _import_ses), but a partial/
             # worse-than-input result is a real possible outcome, not a
             # pure read.
@@ -1452,8 +1452,10 @@ def register_pcb_autoroute_tools(mcp: FastMCP) -> None:
               those or the next regeneration reverts them and the routing no longer
               matches.
               Synchronous autoroute — waits for completion. Use for short
-              routes. FreeRouter is non-deterministic; set passes > 1 to
-              run multiple times and keep the best (fewest unconnected) result.
+              routes. The result is reproducible for a given board and pass number
+              (the DSN order is pinned), but depends on that order: set passes > 1 to
+              retry with different seeded orders and keep the best (fewest
+              unconnected) result.
 
           start(pcb_path, freerouter_jar="", passes=1, remove_zones=True)
               -> {job_id, status, pcb_path, passes, note}

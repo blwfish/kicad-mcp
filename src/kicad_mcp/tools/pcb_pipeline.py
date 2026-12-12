@@ -2274,7 +2274,7 @@ def register_pipeline_tools(mcp: FastMCP) -> None:
         annotations={
             # Unconditionally creates an empty board and overwrites any
             # existing .kicad_pcb at the derived path, including prior
-            # routing/placement; the autoroute step is non-deterministic.
+            # routing/placement.
             "readOnlyHint": False,
             "destructiveHint": True,
             "idempotentHint": False,
@@ -2362,8 +2362,8 @@ def register_pipeline_tools(mcp: FastMCP) -> None:
             board_height_mm: Board height in mm. 0 = auto-estimate.
             ground_net: Net name for copper pour zones (default "GND").
             autoroute_passes: Number of FreeRouter passes (default 1).
-                Higher = better routing but slower. FreeRouter is
-                non-deterministic; best result is kept.
+                Higher = better routing but slower. Each pass presents the
+                board in a different seeded order; the best result is kept.
             export_gerbers: Generate Gerber/drill files and ZIP for
                 fabrication upload (default False).
             intent_path: Optional path to the design-intent YAML. When given,
