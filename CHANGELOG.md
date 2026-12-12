@@ -4,6 +4,15 @@ All notable changes to kicad-mcp are documented here.
 
 ## [Unreleased]
 
+## [0.19.0] — 2026-12-12
+
+FreeRouter 2.6.0 becomes the validated default (it completes boards the old
+default 2.2.3 left with connections open, at the cost of more vias), the
+microphone ground-ring pad now routes, and autoroute reports whether a board is
+actually finished. Behaviour changes to know about: the documented FreeRouter is
+2.6.0, older jars now warn (`older_than_validated`), and the required CI leg runs
+2.6.0. KiCad 9.0 is no longer tested.
+
 ### Removed
 
 - **KiCad 9.0 is no longer tested.** Upstream ended the 9.x series when 10.0
