@@ -247,41 +247,41 @@ NOTES: tuple[Note, ...] = (
         priority=Priority.MEDIUM,
         kind=NoteKind.TACTIC,
         summary=(
-            f"FreeRouter versions other than {_FR_VALIDATED} are not validated here "
-            "and FreeRouter 2.4.1 measured about 2x slower — autoroute results carry "
-            "a `freerouter` field; if its status is 'newer_than_validated', expect "
-            "long runs or use a validated version."
+            f"FreeRouter versions other than {_FR_VALIDATED} are not validated here: "
+            "older ones leave connections open and cannot reach a pad against a "
+            "keepout, and 2.4.1 measured about 2x slower. Autoroute results carry a "
+            "`freerouter` field; if its status is 'older_than_validated' or "
+            "'newer_than_validated', use the validated version."
         ),
         detail=(
             f"The integration suite is validated against FreeRouter {_FR_VALIDATED}. "
-            "On the full suite FreeRouter 2.4.1 took about 2.1x as long as 2.2.3 and "
-            "tripped five test timeouts (issue #140); it routed correctly, only "
-            "slowly. FreeRouter 2.6.0 at its defaults is about 1.4x on the suite and "
-            "7.5x on the densest board (six fallback strategies plus an optimizer), so "
-            "kicad-mcp starts it with --router.autorouter.fallback_strategies=none "
-            "and --router.optimizer.improvement_threshold=5 (the first is not in "
+            "FreeRouter 2.6.0 at its defaults runs the main pass, then six fallback "
+            "strategies, then an optimizer: about 1.4x on the suite and 7.5x on the "
+            "densest board, so kicad-mcp starts it with "
+            "--router.autorouter.fallback_strategies=none and "
+            "--router.optimizer.improvement_threshold=5 (the first is not in "
             "FreeRouter's docs; the second is). The fallbacks matter on hard boards "
             "(a 4-layer 160-net board went 6 unrouted to 0 with them), so when a "
             "fast pass leaves anything unrouted ONE extra full-search pass runs with "
             "them on; the result carries `escalated` and each pass a `search` of "
-            "fast, full or default. The suite then takes about 1.2-1.4x the time of "
-            "2.2.3 (645-770 s vs 568 s), and the OUTPUT differs: on 11 boards 2.6.0 "
-            "completes routes 2.2.3 leaves 1-9 connections open, with about 3-4% less "
-            "copper, but 31-43% more vias on the 2-layer boards. If via count matters "
-            "more than completion, 2.2.3 still works (FREEROUTER_JAR) -- but it cannot "
-            "reach a pad that sits against a footprint keepout (the ICS-43434 "
-            "microphone's ground ring), which 2.6.0 can; there the result is "
-            "complete=False with a note saying so. Versions between 2.2.3 "
-            "and 2.6.0 are unmeasured. "
+            "fast, full or default. Older versions leave 1-9 "
+            "connections open on boards 2.6.0 completes and cannot reach a pad that "
+            "sits against a footprint keepout (the ICS-43434 microphone's ground "
+            "ring): kicad-mcp tells 2.6.0 that a keepout has no clearance margin, as "
+            "in KiCad, and older versions ignore that, so there the result is "
+            "complete=False with a note saying so. Versions 2.3-2.5 are unmeasured, "
+            "and 2.4.1 took about twice as long on the suite and tripped test "
+            "timeouts (issue #140). "
             "autoroute(operation='start') returns a `freerouter` field in its submit "
             "response, so you can check it BEFORE the job's minutes are spent; "
             "autoroute(operation='run'), build_pcb_from_schematic and "
             "drc(operation='autofix') carry it in their results. The field is "
-            "{version, status, validated_max, warning}; status is 'validated', "
-            "'newer_than_validated' or 'unknown' (version banner unreadable — no "
-            "warning is raised for unknown). If the newer version is not what the user "
-            "intended, point FREEROUTER_JAR at a validated jar. An unvalidated version "
-            "is a warning, not an error: nothing is refused."
+            "{version, status, validated_min, validated_max, warning}; status is "
+            "'validated', 'older_than_validated', 'newer_than_validated' or 'unknown' "
+            "(version banner unreadable — no warning is raised for unknown). If the "
+            "version is not what the user intended, point FREEROUTER_JAR at a "
+            "validated jar. An unvalidated version is a warning, not an error: "
+            "nothing is refused."
         ),
         tags=("autoroute",),
         addresses=(
@@ -289,6 +289,7 @@ NOTES: tuple[Note, ...] = (
             "autoroute timed out",
             "which FreeRouter version",
             "FreeRouter newer than validated",
+            "FreeRouter older than validated",
             "freerouter warning in result",
         ),
     ),

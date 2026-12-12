@@ -151,7 +151,7 @@ class TestFreerouterVersionNote:
         from kicad_mcp.utils import freerouter_version as fv
         text = f"{self._note().summary} {self._note().detail}"
         assert "`freerouter`" in text or "freerouter" in text
-        for status in (fv.STATUS_VALIDATED, fv.STATUS_NEWER, fv.STATUS_UNKNOWN):
+        for status in (fv.STATUS_VALIDATED, fv.STATUS_OLDER, fv.STATUS_NEWER, fv.STATUS_UNKNOWN):
             assert status in text, f"status {status!r} missing -- closed vocabulary drifted"
         assert "FREEROUTER_JAR" in text
 
@@ -159,10 +159,11 @@ class TestFreerouterVersionNote:
         assert "nothing is refused" in self._note().detail
 
     def test_version_text_follows_the_constant(self, monkeypatch):
-        """Change the gate and the guidance changes with it (no hand-copied '2.2.3')."""
+        """Change the gate and the guidance changes with it (no hand-copied version)."""
         from kicad_mcp.tools import usage_guidance as ug
         from kicad_mcp.utils import freerouter_version as fv
-        assert "2.6.0" in self._note().summary and "2.2.3" in self._note().summary
+        assert "2.6.0" in self._note().summary and "2.2.3" not in self._note().summary
+        monkeypatch.setattr(fv, "FREEROUTER_VALIDATED_MIN", (9, 8, 7))
         monkeypatch.setattr(fv, "FREEROUTER_VALIDATED_MAX", (9, 8, 7))
         try:
             importlib.reload(ug)

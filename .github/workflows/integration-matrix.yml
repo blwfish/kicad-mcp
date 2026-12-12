@@ -49,15 +49,6 @@ jobs:
             freerouter: "2.6.0"
             name: "kicad-10.0"
             continue_on_error: false
-          # Advisory: FreeRouter 2.2.3, the supported fallback (the documented default
-          # was 2.2.3 until 2.6.0 became it). It cannot fail the run and has its own check
-          # name, so it is not a required check. It guards the old version still working;
-          # it does not expect the microphone ring-pad net to route (2.2.3 ignores the
-          # zero area-clearance rule, see src/kicad_mcp/utils/dsn_rules.py).
-          - kicad: "10.0"
-            freerouter: "2.2.3"
-            name: "kicad-10.0 + FreeRouter 2.2.3 (advisory)"
-            continue_on_error: true
     continue-on-error: ${{ matrix.continue_on_error }}
 
     steps:
@@ -94,9 +85,7 @@ jobs:
       # in the repo -- the same silent-wrong failure as the kicad-cli PATH issue above.
       # The jars live in freerouter-ci/ (a directory kicad-mcp's own jar search does not
       # glob), as official release jars: sha256 of freerouting-2.6.0.jar is
-      # a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729;
-      # freerouting-2.2.3.jar is a copy of the locally built 2.2.3 the project was
-      # validated on, sha256 5527cbb81699198dfddb35044f904df76ccfd0d0e40a80efac79ecc644889e50.
+      # a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729.
       - name: Pin and verify FreeRouter
         run: |
           jar="/Volumes/Files/claude/KiCAD-mcp-extensions/freerouter-ci/freerouting-${{ matrix.freerouter }}.jar"

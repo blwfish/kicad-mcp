@@ -464,8 +464,9 @@ class TestStartReportsFreerouter:
         return str(p)
 
     @pytest.mark.parametrize("version, status, warned", [
-        ((2, 2, 3), "validated", False),
-        ((2, 4, 1), "newer_than_validated", True),
+        ((2, 6, 0), "validated", False),
+        ((2, 4, 1), "older_than_validated", True),
+        ((2, 6, 1), "newer_than_validated", True),
         (None, "unknown", False),
     ])
     @patch("kicad_mcp.tools.pcb_autoroute.threading.Thread")
@@ -566,8 +567,9 @@ class TestFreerouterVersionWiring:
     @patch("kicad_mcp.tools.pcb_autoroute._run_freerouter_pass")
     @patch("kicad_mcp.tools.pcb_autoroute._export_dsn")
     @pytest.mark.parametrize("version, status, warned", [
-        ((2, 2, 3), "validated", False),
-        ((2, 4, 1), "newer_than_validated", True),
+        ((2, 6, 0), "validated", False),
+        ((2, 4, 1), "older_than_validated", True),
+        ((2, 6, 1), "newer_than_validated", True),
     ])
     def test_successful_run_reports_the_freerouter_status(
         self, mock_export, mock_pass, mock_measure, mock_import, jar, tmp_path,
@@ -779,10 +781,10 @@ class TestEscalation:
         r, _, _ = self._run(jar, tmp_path, (2, 2, 3), {1: 1}, real_dsn=False, import_unconnected=1)
         assert "keepout" not in r["note"]
 
-    def test_pinned_2_2_3_dsn_is_left_untouched(self, jar, tmp_path):
-        """2.2.3 does not honour the rule (the ring stays unreachable), so its DSN must not
-        change -- the pinned default's behaviour is byte-identical to before."""
-        r, calls, _ = self._run(jar, tmp_path, (2, 2, 3), {1: 0}, real_dsn=True)
+    def test_an_older_freerouter_dsn_is_left_untouched(self, jar, tmp_path):
+        """Older FreeRouter does not honour the rule (the ring stays unreachable), so its
+        DSN must not change."""
+        r, calls, _ = self._run(jar, tmp_path, (2, 5, 9), {1: 0}, real_dsn=True)
         assert r["dsn_area_clearance"] is False
         assert not self._has_area_rules(calls[0]["text"])
 

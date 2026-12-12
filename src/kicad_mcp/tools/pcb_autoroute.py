@@ -383,7 +383,7 @@ def _freerouter_cmd(
 
     ``--usage_and_diagnostic_data.disable_analytics=true`` is mandatory for an
     air-gapped/offline design: Freerouting v2 otherwise POSTs usage analytics to
-    ``api.freerouting.app`` on every run. Verified on v2.2.3 — the flag silences
+    ``api.freerouting.app`` on every run. Verified when it was added (FreeRouter 2.2.3) — the flag silences
     the analytics call entirely (it also quiets the version-check phone-home).
 
     *version* is the jar's version (None when unknown, and for the version probe
@@ -1475,7 +1475,7 @@ def register_pcb_autoroute_tools(mcp: FastMCP) -> None:
               keepout has no clearance halo (as in KiCad): FreeRouter >= 2.6.0 on a
               board with keepouts. Without it a pad against a keepout -- the ICS-43434
               microphone's ring-shaped ground pad -- cannot be reached; FreeRouter
-              2.2.3 ignores the rule, so there that pad stays unconnected and
+              older FreeRouter ignores the rule, so there that pad stays unconnected and
               `complete` is False.
               `preflight`, when present, says what the placement pre-check did before
               routing. If it nudged footprints apart, `preflight.components_moved` is the
