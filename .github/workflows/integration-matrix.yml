@@ -46,19 +46,17 @@ jobs:
           # The required leg. Its name stays exactly "kicad-10.0" so the required
           # check "integration / kicad-10.0" is unchanged.
           - kicad: "10.0"
-            freerouter: "2.2.3"
+            freerouter: "2.6.0"
             name: "kicad-10.0"
             continue_on_error: false
-          # Advisory: FreeRouter 2.6.0 (validated with kicad-mcp's speed flags, see
-          # src/kicad_mcp/utils/freerouter_version.py). It cannot fail the run, and it
-          # has its own check name, so it is not (and must not become) a required check
-          # until it has run clean for a while: the densest board (test_audio_s3) took
-          # 309 s of its 360 s cap on 2.6.0 when measured on a loaded machine.
-          # Promote it by setting continue_on_error to false and adding the check to
-          # branch protection / the merge queue.
+          # Advisory: FreeRouter 2.2.3, the supported fallback (the documented default
+          # was 2.2.3 until 2.6.0 became it). It cannot fail the run and has its own check
+          # name, so it is not a required check. It guards the old version still working;
+          # it does not expect the microphone ring-pad net to route (2.2.3 ignores the
+          # zero area-clearance rule, see src/kicad_mcp/utils/dsn_rules.py).
           - kicad: "10.0"
-            freerouter: "2.6.0"
-            name: "kicad-10.0 + FreeRouter 2.6.0 (advisory)"
+            freerouter: "2.2.3"
+            name: "kicad-10.0 + FreeRouter 2.2.3 (advisory)"
             continue_on_error: true
     continue-on-error: ${{ matrix.continue_on_error }}
 

@@ -761,6 +761,24 @@ class TestEscalation:
         assert r["dsn_area_clearance"] is True
         assert self._has_area_rules(calls[0]["text"])
 
+    @pytest.mark.parametrize("version, unconnected, hinted", [
+        ((2, 2, 3), 1, True),     # old FreeRouter, board has keepouts, something open: hint
+        ((2, 5, 9), 1, True),     # just below the gate
+        ((2, 6, 0), 1, False),    # at the gate: the rule was applied, so no "try 2.6.0" hint
+        (None, 1, True),          # unknown version: the rule was not applied
+        ((2, 2, 3), 0, False),    # nothing open: no warning at all
+    ])
+    def test_keepout_hint_in_the_note_boundaries(self, jar, tmp_path, version, unconnected, hinted):
+        r, _, _ = self._run(jar, tmp_path, version, {1: unconnected, 2: unconnected},
+                            real_dsn=True, import_unconnected=unconnected)
+        assert ("cannot reach a pad that sits against" in r["note"]) is hinted
+        if unconnected:
+            assert r["note"].startswith("WARNING: ")       # the existing warning is kept
+
+    def test_no_keepout_hint_when_the_board_has_no_keepouts(self, jar, tmp_path):
+        r, _, _ = self._run(jar, tmp_path, (2, 2, 3), {1: 1}, real_dsn=False, import_unconnected=1)
+        assert "keepout" not in r["note"]
+
     def test_pinned_2_2_3_dsn_is_left_untouched(self, jar, tmp_path):
         """2.2.3 does not honour the rule (the ring stays unreachable), so its DSN must not
         change -- the pinned default's behaviour is byte-identical to before."""

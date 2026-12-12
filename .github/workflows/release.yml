@@ -38,7 +38,7 @@ jobs:
   # on main (integration-matrix.yml), so a tag can never cut a release with the
   # board pipeline red (the gap that let v0.11.0 publish over a red integration
   # run). kicad-10.0 is the hard gate (the only REQUIRED leg; 9.x was dropped when
-  # upstream ended it). The matrix also runs an advisory FreeRouter 2.6.0 leg
+  # upstream ended it). The matrix also runs an advisory FreeRouter 2.2.3 leg
   # (continue-on-error), which cannot block a release. One shared definition means the machine-wide flock and
   # max-parallel apply here too.
   integration:
