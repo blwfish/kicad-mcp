@@ -116,6 +116,13 @@ client, not a wrapper around anything LM Studio provides.
 Last recorded results (2026-09-20, `qwen2.5-coder-14b`/`qwen3-32b`/
 `gemma-4-e4b`): see [AGENT-INSTALL.md](AGENT-INSTALL.md#client-compatibility).
 
+## FreeRouter defaults: send us data
+
+The FreeRouter version and the flags kicad-mcp passes (`SPEED_FLAGS` in
+`src/kicad_mcp/utils/freerouter_version.py`) were chosen from nine small boards on one
+machine. If you have measurements suggesting a different default or option, open an issue
+or a PR. The useful ones state: board size (layers, net count, rough dimensions), FreeRouter version, the flags you used, wall time, via count, total trace length and unrouted count, for each setting you compared. A result that contradicts ours is the most valuable kind.
+
 ## Will feature requests be accepted?
 
 Maybe. The project is scoped to what I personally need — small to medium hobbyist boards, microcontroller circuits, model-railroad-grade reliability. If your request overlaps with that (more component types, better DRC autofix, footprint discovery improvements), it's likely. If it's far outside (RF design tools, multi-board assemblies, complex panelization), I'll probably point you at a fork instead.
