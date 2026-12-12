@@ -57,7 +57,7 @@ class TestFreerouterCmd:
     def test_speed_flags_from_2_6_0_up(self, version):
         cmd = _freerouter_cmd("/usr/bin/java", "/x/fr.jar", "/x/b.dsn", "/x/b.ses", version=version)
         assert "--router.autorouter.fallback_strategies=none" in cmd
-        assert "--router.optimizer.enabled=false" in cmd
+        assert "--router.optimizer.improvement_threshold=5" in cmd
         # appended AFTER the headless/analytics flags, which must stay present
         assert "--usage_and_diagnostic_data.disable_analytics=true" in cmd
         assert "--gui.enabled=false" in cmd
@@ -90,7 +90,7 @@ class TestFreerouterCmd:
             fv._version_cache.clear()
         assert result == {"status": "timeout"}
         cmd = popen.call_args[0][0]
-        assert ("--router.optimizer.enabled=false" in cmd) is flagged
+        assert ("--router.optimizer.improvement_threshold=5" in cmd) is flagged
         assert ("--router.autorouter.fallback_strategies=none" in cmd) is flagged
 
     def test_the_version_probe_itself_gets_no_speed_flags(self, tmp_path):

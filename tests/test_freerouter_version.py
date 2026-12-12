@@ -126,9 +126,17 @@ def test_speed_flags_gate(version, sent):
 
 
 def test_speed_flags_are_exactly_the_two_measured_flags():
-    """Pins the values: they are what the 445 s / 8.8 s measurements used."""
+    """Pins the values: they are what the 9-board matrix measured (see the comment on
+    SPEED_FLAGS for the numbers)."""
     assert fv.SPEED_FLAGS == ("--router.autorouter.fallback_strategies=none",
-                              "--router.optimizer.enabled=false")
+                              "--router.optimizer.improvement_threshold=5")
+
+
+def test_the_optimizer_is_throttled_not_disabled():
+    """Disabling it was the first choice and cost ~6% more vias than threshold 5 (and
+    up to 23% on the densest board); pin that we keep it running."""
+    assert not any("optimizer.enabled" in f for f in fv.SPEED_FLAGS)
+    assert any(f.startswith("--router.optimizer.improvement_threshold=") for f in fv.SPEED_FLAGS)
 
 
 def test_speed_flags_returns_a_fresh_list():
