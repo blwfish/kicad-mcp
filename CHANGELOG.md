@@ -20,6 +20,18 @@ All notable changes to kicad-mcp are documented here.
 
 ### Changed
 
+- **The pre-route board-edge check judges a footprint by its pads, not its full
+  bounding box (#198).** The full box includes the antenna keepout rule area
+  (an ESP32 module: 20 mm past the edge), silk/fab outlines and connector bodies,
+  which are meant to overhang, so every module placed with its antenna at the edge
+  and every edge connector was reported as "extends outside board outline". On two
+  real 4-layer boards every footprint flagged had its copper 0.7-4.9 mm inside the
+  outline. Applied to the two pre-flight checks the issue names (`autoroute`'s and
+  `audit(operation="pre_route_check")`); the message now reads "pads extend
+  outside board outline". **Not changed:** the other outline-containment checks in
+  `pcb_keepout.py` (validate_one, placement audit, full audit) still use the full
+  footprint bounding box, and the two pre-flight checks still differ in severity
+  (error in autoroute, warning in audit).
 - **`autoroute` results now say whether the board is finished (#199).** `status:
   "ok"` still means the pipeline ran and the routes were imported, which is true
   even when nets are left unconnected (it always was); a new boolean `complete` is

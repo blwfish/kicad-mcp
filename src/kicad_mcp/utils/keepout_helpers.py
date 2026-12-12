@@ -425,3 +425,28 @@ def placement_extent_bbox(fp):
     x0, y0, x1, y1 = body_bbox(fp, has_keepout)
     return (round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3))
 """
+
+# "Is this footprint on the board?" for the pre-route BOARD-EDGE check (issue #198):
+# the bounding box of the footprint's PADS, i.e. its copper.  The full footprint
+# bbox (GetBoundingBox) includes the antenna keepout rule area (ESP32 module: 20 mm
+# past the edge), silk and fab outlines, and connector bodies, none of which is a
+# placement error: an antenna keepout is MEANT to lie off the board and connectors
+# are designed to overhang (measured on two real 4-layer boards: pads inside the
+# outline by 0.7-4.9 mm in every case where the full bbox was 3-20 mm outside).
+# What a fabricator and KiCad DRC care about is copper, so a part is "outside" when
+# its pads are.  A footprint with no pads (a logo, a keepout-only footprint) falls
+# back to placement_extent_bbox.  Used ONLY for the edge check; keepout-zone overlap
+# still uses the full bbox.  Requires PLACEMENT_EXTENT_HELPER's placement_extent_bbox
+# and pcbnew in scope -- this string carries both.
+EDGE_EXTENT_HELPER = PLACEMENT_EXTENT_HELPER + """
+def edge_extent_bbox(fp):
+    x0 = y0 = float("inf")
+    x1 = y1 = float("-inf")
+    for pad in fp.Pads():
+        pb = pad.GetBoundingBox()
+        x0 = min(x0, pcbnew.ToMM(pb.GetX())); y0 = min(y0, pcbnew.ToMM(pb.GetY()))
+        x1 = max(x1, pcbnew.ToMM(pb.GetRight())); y1 = max(y1, pcbnew.ToMM(pb.GetBottom()))
+    if x0 == float("inf"):
+        return placement_extent_bbox(fp)
+    return (round(x0, 3), round(y0, 3), round(x1, 3), round(y1, 3))
+"""
