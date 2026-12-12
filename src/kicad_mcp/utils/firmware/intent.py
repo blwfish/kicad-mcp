@@ -142,7 +142,7 @@ class Placement:
     declared (honest-by-construction)."""
     locus: str = "on_board"          # on_board | remote | on_board_with_remote_io
     device: Optional[str] = None     # field-wired device identity (legend + BOM)
-    connector: str = "screw_terminal"   # screw_terminal | pin_header | pluggable
+    connector: str = "screw_terminal"   # screw_terminal | pin_header | pluggable | solder_pads
     footprint: Optional[str] = None  # series-default override for the terminal
     external_io: list[str] = field(default_factory=list)  # roles crossing (remote_io)
 

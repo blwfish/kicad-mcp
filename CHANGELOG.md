@@ -20,6 +20,14 @@ All notable changes to kicad-mcp are documented here.
 
 ### Changed
 
+- **A bare-wire-pad connector style, `solder_pads`.** `board.yaml`'s `placement:`
+  `connector:` now accepts `solder_pads` alongside `screw_terminal` (still the
+  default), `pin_header` and `pluggable`: plated through-hole pads a flying lead is
+  soldered into, with no connector body. The default footprint is KiCad's stock
+  `Connector_Wire:SolderWire-0.5sqmm_1xNN_P4.6mm_D0.9mm_OD2.1mm` family (N = 1..6;
+  about 20 AWG). More than six positions is an error rather than a quiet fallback to
+  a pin header. Pads are placed like pin headers, not as edge-oriented field
+  terminals (there is no wire-entry direction to aim at the board edge).
 - **Docs no longer say FreeRouter is non-deterministic.** `AGENT-INSTRUCTIONS.md`
   and the `autoroute` / `build_pcb_from_schematic` tool descriptions said so, which
   stopped being true when the DSN order was pinned: the same board gives the same

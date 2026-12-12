@@ -71,6 +71,19 @@ def test_malformed_raises(tmp_path, body, needle):
     assert needle in str(e.value)
 
 
+@pytest.mark.parametrize("kind", ["screw_terminal", "pin_header", "pluggable", "solder_pads"])
+def test_every_connector_kind_is_accepted_in_placement(tmp_path, kind):
+    sc = load_sidecar(_write(tmp_path, f"placement:\n  CMCA_I2S: {{locus: on_board_with_remote_io, "
+                                       f"device: MAX98357A, connector: {kind}}}\n"))
+    assert sc.placement["CMCA_I2S"]["connector"] == kind
+
+
+@pytest.mark.parametrize("typo", ["solder_pad", "solderpads", "pads", "Solder_Pads"])
+def test_a_misspelled_connector_kind_is_rejected(tmp_path, typo):
+    with pytest.raises(SidecarError, match="connector"):
+        load_sidecar(_write(tmp_path, f"placement:\n  CMCA_I2S: {{locus: remote, connector: {typo}}}\n"))
+
+
 # --- apply --------------------------------------------------------------------
 
 def test_apply_adds_connector_and_resolves_gap():
