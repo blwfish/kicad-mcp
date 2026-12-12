@@ -20,6 +20,18 @@ All notable changes to kicad-mcp are documented here.
 
 ### Changed
 
+- **`autoroute` results now say whether the board is finished (#199).** `status:
+  "ok"` still means the pipeline ran and the routes were imported, which is true
+  even when nets are left unconnected (it always was); a new boolean `complete` is
+  True exactly when `unconnected_after_routing == 0`. Callers that treated `"ok"`
+  as "board routed" should read `complete`. `status` is unchanged, so existing
+  callers keep working.
+- **The placement pre-check now reports which footprints it moved (#197).**
+  `preflight.moves` lists `{reference, from, to, rotation}` (mm) for each footprint
+  nudged apart before routing, from both `autoroute` and `build_pcb_from_schematic`;
+  previously only the count (`components_moved`) was reported, so a
+  script-generated placement could not tell which part to adopt back. The nudge
+  helper gained a detailed form; the two-value form drc(autofix) uses is unchanged.
 - **FreeRouter 2.6.0 is now validated, with two speed flags that kicad-mcp adds
   for it.** For FreeRouter 2.6.0 and later, autoroute passes
   `--router.autorouter.fallback_strategies=none` and

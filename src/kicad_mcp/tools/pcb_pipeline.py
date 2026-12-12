@@ -1731,8 +1731,12 @@ def _step_autoroute(pcb_path: str, passes: int = 1) -> Dict[str, Any]:
             overlaps = preflight.get("courtyard_overlaps", 0)
             if overlaps > 0:
                 logger.info("Pipeline pre-route: %d overlap(s), auto-fixing", overlaps)
-                _run_auto_fix_placement(pcb_path)
+                fix_result = _run_auto_fix_placement(pcb_path)
                 preflight_info["auto_fix_applied"] = True
+                # Same fields as autoroute's own pre-flight (issue #197): which
+                # footprints moved and from/to, not just that something did.
+                preflight_info["components_moved"] = fix_result.get("components_moved", 0)
+                preflight_info["moves"] = fix_result.get("moves", [])
 
     result = _run_full_autoroute(
         pcb_path=pcb_path,

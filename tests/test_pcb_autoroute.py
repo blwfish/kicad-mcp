@@ -434,8 +434,12 @@ class TestPreflightUsesPlacementExtent:
         mock_run.return_value = {"status": "ok", "components_moved": 0, "moved": []}
         _run_auto_fix_placement("/tmp/dummy.kicad_pcb")
         script = mock_run.call_args[0][0]
-        assert ("nudge_overlapping_footprints(board, spacing, 3, placement_extent_bbox)"
+        assert ("nudge_overlapping_footprints_detailed(board, spacing, 3, placement_extent_bbox)"
                 in script)
+        # #197: the script must emit the moves it computed (this embedded script runs in
+        # KiCad's Python, so the in-process helper tests cannot see its output).
+        assert '"moves": moves,' in script
+        assert "move_count, moved, moves = nudge_overlapping_footprints_detailed(" in script
 
 
 class TestStartReportsFreerouter:
@@ -607,7 +611,8 @@ class TestEscalation:
         yield str(p)
         fv._version_cache.clear()
 
-    def _run(self, jar, tmp_path, version, measures, passes=1, pass_status=None, real_dsn=False):
+    def _run(self, jar, tmp_path, version, measures, passes=1, pass_status=None, real_dsn=False,
+             import_unconnected=0):
         """Run _run_full_autoroute with FreeRouter mocked.  *measures* maps a pass's
         ordinal call number (1-based, in call order) to its measured unconnected count."""
         from kicad_mcp.tools.pcb_autoroute import _run_full_autoroute
@@ -636,7 +641,7 @@ class TestEscalation:
         def fake_import(pcb, ses, remove_zones):
             imported["ses"] = ses
             return {"status": "ok", "tracks": 1, "vias": 0, "net_count": 1,
-                    "unconnected_after_routing": 0, "zones_removed": 0}
+                    "unconnected_after_routing": import_unconnected, "zones_removed": 0}
 
         with patch("kicad_mcp.tools.pcb_autoroute._export_dsn", side_effect=touch), \
                 patch("kicad_mcp.tools.pcb_autoroute._run_freerouter_pass", side_effect=fake_pass), \
@@ -708,6 +713,21 @@ class TestEscalation:
         assert calls[0]["dsn"].endswith("_pass1.dsn")
         assert calls[1]["dsn"] == calls[0]["dsn"]
         assert r["pass_results"][0]["dsn_order"] == "canonical"
+
+    @pytest.mark.parametrize("unconnected, complete", [
+        (0, True),      # AT zero: complete
+        (1, False),     # one net open: NOT complete, though status is still "ok"
+        (7, False),     # the #199 case
+    ])
+    def test_complete_flag_tracks_unconnected_while_status_stays_ok(
+            self, jar, tmp_path, unconnected, complete):
+        """#199: status 'ok' means the pipeline ran, not that the board is finished.
+        Pins both halves so neither silently changes: status stays 'ok' (callers that
+        check it keep working) and `complete` is the real success signal."""
+        r, _, _ = self._run(jar, tmp_path, (2, 2, 3), {1: unconnected}, import_unconnected=unconnected)
+        assert r["status"] == "ok"
+        assert r["unconnected_after_routing"] == unconnected
+        assert r["complete"] is complete
 
     def test_escalation_runs_once_after_all_the_fast_passes(self, jar, tmp_path):
         r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {1: 4, 2: 3, 3: 4, 4: 2}, passes=3)
@@ -890,8 +910,12 @@ import types
 
 
 class _FakeFP:
-    def __init__(self, ref, cx, cy, half=5.0, nets=1):
+    def __init__(self, ref, cx, cy, half=5.0, nets=1, rot=0.0):
         self.ref, self.cx, self.cy, self.half, self.nets = ref, cx, cy, half, nets
+        self.rot = rot
+
+    def GetOrientationDegrees(self):
+        return self.rot
 
     def GetReference(self):
         return self.ref
@@ -937,6 +961,19 @@ def _make_nudge():
 
 def _overlap(p, q):
     return p[0] < q[2] and p[2] > q[0] and p[1] < q[3] and p[3] > q[1]
+
+
+def _make_nudge_detailed():
+    from kicad_mcp.utils.keepout_helpers import NUDGE_PLACEMENT_HELPER
+    ns = {
+        "pcbnew": types.SimpleNamespace(
+            ToMM=lambda v: v / 1e6, FromMM=lambda v: int(v * 1e6),
+            VECTOR2I=lambda x, y: (x, y)),
+        "get_courtyard_bbox": lambda fp: fp.bbox(),
+        "signal_net_count": lambda fp: fp.nets,
+    }
+    exec(NUDGE_PLACEMENT_HELPER, ns)
+    return ns["nudge_overlapping_footprints_detailed"]
 
 
 def test_nudge_separates_overlap_in_open_space():
@@ -1147,3 +1184,105 @@ class TestPassesUseDeterministicDsnOrder:
     def test_single_pass_is_canonical(self, jar, tmp_path):
         result, _ = self._run(tmp_path, jar, self.FIXTURE.read_text(), passes=1)
         assert result["pass_results"][0]["dsn_order"] == "canonical"
+
+
+# --- #197: the nudge reports WHICH footprints moved and where ------------------
+
+def test_detailed_reports_the_mover_with_from_to_and_rotation():
+    a = _FakeFP("R1", 50, 50, nets=2)
+    b = _FakeFP("R2", 54, 50, nets=1, rot=90.0)       # fewer nets -> the mover
+    count, refs, moves = _make_nudge_detailed()(_FakeBoard([a, b]), 0.5, 3)
+    assert [m["reference"] for m in moves] == ["R2"]  # the anchor is NOT listed
+    m = moves[0]
+    assert m["from"] == [54.0, 50.0]                  # position BEFORE the nudge
+    assert m["to"] == [round(b.cx, 6), round(b.cy, 6)] and m["to"] != m["from"]
+    assert m["rotation"] == 90.0                      # unchanged by a nudge
+    assert (a.cx, a.cy) == (50, 50)
+
+
+def test_detailed_no_overlap_means_no_moves():
+    a = _FakeFP("R1", 50, 50, nets=2)
+    b = _FakeFP("R2", 70, 50, nets=1)
+    assert _make_nudge_detailed()(_FakeBoard([a, b]), 0.5, 3) == (0, [], [])
+
+
+def test_detailed_from_is_the_original_position_even_after_several_moves():
+    """A chain of overlaps can move the same part more than once; `from` must still
+    be where it STARTED and `to` where it ENDED, with one entry per part."""
+    fps = [_FakeFP("R1", 50, 50, nets=3), _FakeFP("R2", 55, 50, nets=2),
+           _FakeFP("R3", 60, 50, nets=1), _FakeFP("R4", 65, 50, nets=0)]
+    start = {f.ref: (f.cx, f.cy) for f in fps}
+    count, refs, moves = _make_nudge_detailed()(_FakeBoard(fps), 0.5, 3)
+    assert count >= 2
+    assert [m["reference"] for m in moves] == sorted(set(refs))   # one per mover, sorted
+    final = {f.ref: [round(f.cx, 6), round(f.cy, 6)] for f in fps}
+    for m in moves:
+        assert tuple(m["from"]) == start[m["reference"]]
+        assert m["to"] == final[m["reference"]]
+
+
+def test_detailed_rotation_is_none_when_the_footprint_cannot_say():
+    class _NoRot(_FakeFP):
+        def __getattribute__(self, name):
+            if name == "GetOrientationDegrees":
+                raise AttributeError(name)
+            return super().__getattribute__(name)
+    a = _NoRot("R1", 50, 50, nets=2)
+    b = _NoRot("R2", 54, 50, nets=1)
+    _, _, moves = _make_nudge_detailed()(_FakeBoard([a, b]), 0.5, 3)
+    assert moves and moves[0]["rotation"] is None
+
+
+def test_the_two_value_form_is_the_detailed_form_without_the_moves():
+    """Parallel implementation: drc(autofix) still unpacks (count, refs); it must agree
+    exactly with the detailed form on identical input."""
+    def board():
+        return _FakeBoard([_FakeFP("R1", 50, 50, nets=3), _FakeFP("R2", 55, 50, nets=2),
+                           _FakeFP("R3", 60, 50, nets=1)])
+    count, refs, _ = _make_nudge_detailed()(board(), 0.5, 3)
+    assert _make_nudge()(board(), 0.5, 3) == (count, refs)
+
+
+class TestPreflightReportsMoves:
+    """#197 through both pre-flight paths (autoroute's own, and the pipeline's copy)."""
+
+    MOVES = [{"reference": "C15", "from": [10.0, 20.0], "to": [11.23, 20.0], "rotation": 0.0}]
+    NOT_READY = {"status": "ok", "route_ready": False, "courtyard_overlaps": 1}
+
+    def test_autoroute_preflight_carries_the_moves(self):
+        from kicad_mcp.tools import pcb_autoroute as pa
+        ready = {"status": "ok", "route_ready": True}
+        fix = {"status": "ok", "components_moved": 1, "moved": ["C15"], "moves": self.MOVES}
+        with patch.object(pa, "_run_pre_route_check", side_effect=[self.NOT_READY, ready]), \
+                patch.object(pa, "_run_auto_fix_placement", return_value=fix):
+            info = pa._run_preflight("/x/b.kicad_pcb")
+        assert info["components_moved"] == 1 and info["moves"] == self.MOVES
+
+    def test_a_fix_result_without_moves_degrades_to_an_empty_list(self):
+        """Pins current behavior for an older/odd fix result: no KeyError, moves == []."""
+        from kicad_mcp.tools import pcb_autoroute as pa
+        ready = {"status": "ok", "route_ready": True}
+        with patch.object(pa, "_run_pre_route_check", side_effect=[self.NOT_READY, ready]), \
+                patch.object(pa, "_run_auto_fix_placement",
+                             return_value={"status": "ok", "components_moved": 1}):
+            info = pa._run_preflight("/x/b.kicad_pcb")
+        assert info["moves"] == []
+
+    def test_no_overlap_means_no_moves_key(self):
+        from kicad_mcp.tools import pcb_autoroute as pa
+        with patch.object(pa, "_run_pre_route_check", return_value={"status": "ok", "route_ready": True}):
+            assert pa._run_preflight("/x/b.kicad_pcb") == {}
+
+    def test_pipeline_preflight_carries_the_moves_too(self, tmp_path):
+        from kicad_mcp.tools import pcb_autoroute as pa
+        from kicad_mcp.tools import pcb_pipeline as pp
+        fix = {"status": "ok", "components_moved": 1, "moved": ["C15"], "moves": self.MOVES}
+        with patch.object(pa, "_find_freerouter_jar", return_value="/x/fr.jar"), \
+                patch.object(pa, "_find_java", return_value="/usr/bin/java"), \
+                patch.object(pa, "_run_pre_route_check", return_value=self.NOT_READY), \
+                patch.object(pa, "_run_auto_fix_placement", return_value=fix), \
+                patch.object(pa, "_run_full_autoroute", return_value={"status": "ok"}):
+            result = pp._step_autoroute(str(tmp_path / "b.kicad_pcb"))
+        assert result["preflight"]["auto_fix_applied"] is True
+        assert result["preflight"]["components_moved"] == 1
+        assert result["preflight"]["moves"] == self.MOVES
