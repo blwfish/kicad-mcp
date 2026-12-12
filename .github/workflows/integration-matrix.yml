@@ -25,7 +25,7 @@ permissions:
 
 jobs:
   kicad:
-    name: kicad-${{ matrix.kicad }}
+    name: ${{ matrix.name }}
     runs-on: [self-hosted, macOS]
     strategy:
       fail-fast: false
@@ -43,8 +43,23 @@ jobs:
       max-parallel: 1
       matrix:
         include:
+          # The required leg. Its name stays exactly "kicad-10.0" so the required
+          # check "integration / kicad-10.0" is unchanged.
           - kicad: "10.0"
+            freerouter: "2.2.3"
+            name: "kicad-10.0"
             continue_on_error: false
+          # Advisory: FreeRouter 2.6.0 (validated with kicad-mcp's speed flags, see
+          # src/kicad_mcp/utils/freerouter_version.py). It cannot fail the run, and it
+          # has its own check name, so it is not (and must not become) a required check
+          # until it has run clean for a while: the densest board (test_audio_s3) took
+          # 309 s of its 360 s cap on 2.6.0 when measured on a loaded machine.
+          # Promote it by setting continue_on_error to false and adding the check to
+          # branch protection / the merge queue.
+          - kicad: "10.0"
+            freerouter: "2.6.0"
+            name: "kicad-10.0 + FreeRouter 2.6.0 (advisory)"
+            continue_on_error: true
     continue-on-error: ${{ matrix.continue_on_error }}
 
     steps:
@@ -74,6 +89,21 @@ jobs:
 
       - name: Install Python dependencies
         run: uv sync
+
+      # Pin FreeRouter to this leg's jar and check it is the version the leg claims.
+      # The runners otherwise find FreeRouter by searching the machine (~/freerouting.jar
+      # is a symlink), so swapping a jar there would change what CI tests with no change
+      # in the repo -- the same silent-wrong failure as the kicad-cli PATH issue above.
+      # The jars live in freerouter-ci/ (a directory kicad-mcp's own jar search does not
+      # glob), as official release jars: sha256 of freerouting-2.6.0.jar is
+      # a2929fe37767a71d119f52ac99a1615a9aa2b0538742fa514ddafd72a7785729;
+      # freerouting-2.2.3.jar is a copy of the locally built 2.2.3 the project was
+      # validated on, sha256 5527cbb81699198dfddb35044f904df76ccfd0d0e40a80efac79ecc644889e50.
+      - name: Pin and verify FreeRouter
+        run: |
+          jar="/Volumes/Files/claude/KiCAD-mcp-extensions/freerouter-ci/freerouting-${{ matrix.freerouter }}.jar"
+          echo "FREEROUTER_JAR=$jar" >> "$GITHUB_ENV"
+          uv run python scripts/verify_freerouter_jar.py "$jar" "${{ matrix.freerouter }}"
 
       - name: Run integration tests
         # Isolate KiCad's config/cache per runner so concurrent kicad-cli runs
