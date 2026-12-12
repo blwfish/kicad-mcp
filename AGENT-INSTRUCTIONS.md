@@ -132,7 +132,12 @@ Verify: `pcb(operation="get_pad_positions", pcb_path=..., reference="U1")` — e
 autoroute(operation="run", pcb_path=..., passes=2)
 ```
 
-FreeRouter is non-deterministic. Use `passes=2` or `passes=3` for complex boards — the tool keeps the best result. Requires Java 17+. (Long routes can run async via `autoroute(operation="start"|"poll")`.)
+FreeRouter's result is reproducible, not random: the tool pins the order it presents the board in, so the same board gives the same result every run (checked byte-for-byte on FreeRouter 2.2.3 and 2.6.0, three runs each on two boards). But the result depends on that order, so `passes > 1` retries with different seeded orders and the tool keeps the best one (fewest unconnected). Use `passes=2` or `passes=3` for complex boards. Requires Java 17+. (Long routes can run async via `autoroute(operation="start"|"poll")`.)
+
+Check the result before moving on:
+- `status: "ok"` only means the pipeline ran and the routes were imported. **`complete` is the success signal**: True exactly when `unconnected_after_routing` is 0. A half-routed board is still `"ok"`.
+- With FreeRouter 2.6.0 the tool runs the passes in a fast mode and, if they leave anything unrouted, adds one extra full-search pass (`escalated: true`; each entry in `pass_results` has `search` of `fast`, `full` or `default`).
+- If placement was auto-fixed first, `preflight.moves` lists each footprint moved as `{reference, from, to, rotation}` in mm. If the placement comes from a script, adopt those positions, or the next regeneration reverts them and the routing no longer matches.
 
 The FreeRouter version and flags kicad-mcp uses were tuned on a small set of boards (nine small 2-layer ESP32 boards and two 4-layer boards, KiCad 10). The `freerouter` field in autoroute results reports the version and whether it is validated. If routing on the user's board is slow or via-heavy compared with what you would expect, say so and tell the user the maintainers want data from boards unlike ours (see the README); do not file an issue unasked.
 
