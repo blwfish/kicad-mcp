@@ -41,9 +41,8 @@ jobs:
   notify-on-failure:
     name: Notify on integration failure
     needs: integration
-    # `integration` has one REQUIRED leg (kicad-10.0) plus an advisory FreeRouter 2.2.3
-    # leg with continue-on-error, which cannot change the job-level result -- so that
-    # result is the required leg's and this fires on a genuine kicad-10.0 break. Skipped for plain
+    # `integration` has one REQUIRED leg (kicad-10.0, FreeRouter 2.6.0), so the
+    # job-level result is that leg's and this fires on a genuine kicad-10.0 break. Skipped for plain
     # pull_request runs: a failure there is
     # already visible to whoever's iterating on that branch. Filed for
     # push/schedule/merge_group instead — the cases where nothing else is

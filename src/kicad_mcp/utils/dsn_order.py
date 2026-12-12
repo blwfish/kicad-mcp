@@ -1,6 +1,6 @@
 """Deterministic ordering for the Specctra DSN handed to FreeRouter.
 
-FreeRouter 2.2.3 is a pure function of its input file: the same DSN gives a
+FreeRouter (checked on 2.2.3 and 2.6.0) is a pure function of its input file: the same DSN gives a
 byte-identical SES every time (measured, 8 runs).  The run-to-run variation in
 routing outcome comes entirely from the DSN itself: pcbnew's
 ``ExportSpecctraDSN`` emits components, nets, images and pins in an order that

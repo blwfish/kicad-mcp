@@ -14,8 +14,8 @@ the microphone's ground stayed unconnected on every board (sparse or dense).
 Setting the area-obstacle clearances to 0 makes the router's keepouts mean what KiCad's
 mean.  Measured on FreeRouter 2.6.0: the minimal mic breakout and the dense audio-node
 board both route with the ring connected, and KiCad DRC shows no keepout, hole-clearance
-or clearance violation at the microphone.  FreeRouter 2.2.3 does NOT honour this
-(the ring stays unconnected with these rules present), so callers gate on the version
+or clearance violation at the microphone.  Older FreeRouter (2.2.3 was tested) does NOT honour
+this (the ring stays unconnected with these rules present), so callers gate on the version
 (``freerouter_version.area_clearance_rules_apply``).
 """
 
