@@ -20,6 +20,15 @@ All notable changes to kicad-mcp are documented here.
 
 ### Changed
 
+- **FreeRouter 2.6.0 is now the documented default; 2.2.3 is the supported fallback.**
+  README, AGENT-INSTALL and the usage guidance point at v2.6.0 (the speed flags are
+  added automatically), and the required `integration / kicad-10.0` CI leg now runs
+  2.6.0, with 2.2.3 as the advisory leg. Reasons: it completes boards 2.2.3 leaves
+  with connections open, and only it can route a pad against a footprint keepout
+  (the ICS-43434 microphone's ground ring). The cost is 31-43% more vias on 2-layer
+  boards. Nothing is removed: 2.2.3 still validates and runs, and when it leaves a
+  net open on a board with keepouts the autoroute `note` now says it cannot reach a
+  pad against a keepout and suggests 2.6.0.
 - **FreeRouter 2.6.0 can now connect a pad that sits against a footprint keepout.**
   KiCad's rule areas have no clearance halo; FreeRouter's keepouts do, and the
   mismatch made the ICS-43434 microphone's only ground pad (a ring around its

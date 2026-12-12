@@ -27,7 +27,9 @@ from kicad_mcp.utils.dsn_order import reorder_dsn
 from kicad_mcp.utils.dsn_rules import add_zero_area_clearance
 from kicad_mcp.utils.freerouter_version import (
     Version,
+    FREEROUTER_AREA_CLEARANCE_MIN,
     area_clearance_rules_apply,
+    format_version,
     freerouter_version_info,
     probe_version,
     resolve_version,
@@ -715,6 +717,13 @@ def _run_full_autoroute(
                 "Check for pads outside the board outline or other placement errors. "
                 "Run run_drc_check and audit_pcb_placement to investigate."
             )
+            if "(keepout" in raw_dsn and not area_clearance_rules_apply(fr_version):
+                note += (
+                    " This board has footprint keepouts, and FreeRouter older than "
+                    f"{format_version(FREEROUTER_AREA_CLEARANCE_MIN)} cannot reach a pad "
+                    "that sits against one (for example the ground ring of an ICS-43434 "
+                    f"microphone): try FreeRouter {format_version(FREEROUTER_AREA_CLEARANCE_MIN)}."
+                )
         elif remove_zones and import_result.get("zones_removed", 0) > 0:
             note = (
                 "Copper zones were removed before routing. "
