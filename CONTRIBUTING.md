@@ -119,7 +119,7 @@ Last recorded results (2026-09-20, `qwen2.5-coder-14b`/`qwen3-32b`/
 ## FreeRouter defaults: send us data
 
 The FreeRouter version and the flags kicad-mcp passes (`SPEED_FLAGS` in
-`src/kicad_mcp/utils/freerouter_version.py`) were chosen from nine small boards on one
+`src/kicad_mcp/utils/freerouter_version.py`) were chosen from nine 2-layer and two 4-layer boards on one
 machine. If you have measurements suggesting a different default or option, open an issue
 or a PR. The useful ones state: board size (layers, net count, rough dimensions), FreeRouter version, the flags you used, wall time, via count, total trace length and unrouted count, for each setting you compared. A result that contradicts ours is the most valuable kind.
 
