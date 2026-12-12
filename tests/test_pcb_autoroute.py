@@ -619,7 +619,10 @@ class TestEscalation:
         calls = []
 
         def fake_pass(java, jar_path, dsn, ses, work_dir, timeout, job_id=None, full_search=False):
-            calls.append({"dsn": dsn, "ses": ses, "full": full_search})
+            # The work dir is deleted when the run ends, so capture the DSN text now.
+            from pathlib import Path
+            calls.append({"dsn": dsn, "ses": ses, "full": full_search,
+                          "text": Path(dsn).read_text()})
             status = (pass_status or {}).get(len(calls), "ok")
             return {"status": status} if status == "ok" else {"status": status, "error": "boom"}
 
@@ -734,6 +737,44 @@ class TestEscalation:
         assert [c["full"] for c in calls] == [False, False, False, True]
         assert r["passes_run"] == 4 and r["pass_results"][3]["pass"] == 4
         assert calls[3]["dsn"] == calls[0]["dsn"]
+
+
+    # --- zero area-clearance DSN rule (utils/dsn_rules.py): the mic ground-ring fix ---
+
+    @staticmethod
+    def _has_area_rules(text):
+        t = text
+        return all(f"(clearance 0 (type {k}))" in t
+                   for k in ("smd_area", "pin_area", "wire_area", "via_area"))
+
+    def test_area_clearance_rules_are_in_every_pass_dsn_on_2_6_0(self, jar, tmp_path):
+        r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {1: 1, 2: 0, 3: 1}, passes=2, real_dsn=True)
+        assert r["dsn_area_clearance"] is True
+        assert len(calls) >= 2
+        assert all(self._has_area_rules(c["text"]) for c in calls)   # pass 1, reordered pass 2, escalation
+
+    def test_rules_survive_the_as_exported_fallback_when_reordering_fails(self, jar, tmp_path):
+        """reorder_dsn returns None for an unparseable DSN; the pass then runs the exported
+        file itself, so the edit must have been written back to it."""
+        with patch("kicad_mcp.tools.pcb_autoroute.reorder_dsn", return_value=None):
+            r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {1: 0}, real_dsn=True)
+        assert r["dsn_area_clearance"] is True
+        assert self._has_area_rules(calls[0]["text"])
+
+    def test_pinned_2_2_3_dsn_is_left_untouched(self, jar, tmp_path):
+        """2.2.3 does not honour the rule (the ring stays unreachable), so its DSN must not
+        change -- the pinned default's behaviour is byte-identical to before."""
+        r, calls, _ = self._run(jar, tmp_path, (2, 2, 3), {1: 0}, real_dsn=True)
+        assert r["dsn_area_clearance"] is False
+        assert not self._has_area_rules(calls[0]["text"])
+
+    def test_unknown_version_is_not_guessed_at(self, jar, tmp_path):
+        r, calls, _ = self._run(jar, tmp_path, None, {1: 0}, real_dsn=True)
+        assert r["dsn_area_clearance"] is False and not self._has_area_rules(calls[0]["text"])
+
+    def test_a_dsn_without_keepouts_is_unchanged_even_on_2_6_0(self, jar, tmp_path):
+        r, calls, _ = self._run(jar, tmp_path, (2, 6, 0), {1: 0})      # empty DSN export
+        assert r["dsn_area_clearance"] is False
 
 
 class TestAutorouteUnknownOperation:

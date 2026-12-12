@@ -89,6 +89,12 @@ OPTIMIZER_THRESHOLD_FLAG = "--router.optimizer.improvement_threshold=5"
 SPEED_FLAGS: Tuple[str, ...] = (FALLBACKS_OFF_FLAG, OPTIMIZER_THRESHOLD_FLAG)
 FREEROUTER_SPEED_FLAGS_MIN: Version = (2, 6, 0)
 
+# Versions whose router honours area-obstacle clearance rules (see utils/dsn_rules.py):
+# with ``(clearance 0 (type *_area))`` in the DSN, 2.6.0 connects a pad that sits against
+# a footprint keepout (the microphone's ring-shaped ground pad); 2.2.3 does not (the pad
+# stays unconnected with the rules present), so it is left byte-identical.
+FREEROUTER_AREA_CLEARANCE_MIN: Version = (2, 6, 0)
+
 # Closed vocabulary for the ``status`` field (consumers branch on these, not on text).
 STATUS_VALIDATED = "validated"
 STATUS_NEWER = "newer_than_validated"
@@ -137,6 +143,12 @@ def validated_description() -> str:
     """Human text for the validated set, derived from the constants (never hand-copied)."""
     return (f"{format_version(FREEROUTER_OLD_SERIES_MAX)} and older, or "
             f"{format_version(FREEROUTER_VALIDATED_MAX)} with the speed flags")
+
+
+def area_clearance_rules_apply(version: Optional[Version]) -> bool:
+    """Whether to add the zero area-clearance rules to the DSN for a FreeRouter of
+    *version*.  Unknown version -> False (we do not guess); non-strict at the minimum."""
+    return version is not None and version >= FREEROUTER_AREA_CLEARANCE_MIN
 
 
 def speed_flags(version: Optional[Version], full_search: bool = False) -> list:
