@@ -36,6 +36,7 @@ from kicad_mcp.utils.keepout_helpers import (
     COURTYARD_BBOX_TUPLE_HELPER,
     NUDGE_PLACEMENT_HELPER,
     PLACEMENT_EXTENT_HELPER,
+    EDGE_EXTENT_HELPER,
 )
 from kicad_mcp.utils.path_validation import validate_project_path
 from kicad_mcp.utils.pcb_lock import busy_error, pcb_write_lock
@@ -844,7 +845,7 @@ errors = []
 # bbox check flags every neighbour the placer put there on purpose (issues
 # #150/#151) -- KiCad DRC, testing the real polygon, reports no overlap. The
 # antenna keepout is enforced by the keepout-zone check below.
-""" + PLACEMENT_EXTENT_HELPER + """
+""" + EDGE_EXTENT_HELPER + """
 
 footprints = []
 for fp in board.GetFootprints():
@@ -893,9 +894,14 @@ for fp in board.GetFootprints():
         if c["no_footprints"]:
             keepout_violation_count += 1
             errors.append(f"Keepout violation: {ref} in keepout from {kz['source_ref'] or kz['source']}")
-    if outline and not rect_inside(fp_rect, outline):
+    # Board edge: judged on the footprint's PADS (copper), not its full bbox, which
+    # includes antenna keepouts / silk / connector bodies that are meant to overhang
+    # (issue #198).  fp_rect above stays the full bbox for the keepout-zone overlap.
+    ee = edge_extent_bbox(fp)
+    edge_rect = {"x_min_mm": ee[0], "y_min_mm": ee[1], "x_max_mm": ee[2], "y_max_mm": ee[3]}
+    if outline and not rect_inside(edge_rect, outline):
         keepout_violation_count += 1
-        errors.append(f"Board edge: {ref} extends outside board outline")
+        errors.append(f"Board edge: {ref} pads extend outside board outline")
 
 # --- Pad clearance check ---
 all_pads = []

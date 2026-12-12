@@ -12,6 +12,7 @@ from fastmcp import FastMCP
 from kicad_mcp.utils.pcbnew_bridge import run_pcbnew_script
 from kicad_mcp.utils.keepout_helpers import (
     KEEPOUT_HELPER,
+    EDGE_EXTENT_HELPER,
     COURTYARD_BBOX_HELPER,
     COURTYARD_BBOX_TUPLE_HELPER,
     LIB_SEARCH_HELPER,
@@ -642,7 +643,7 @@ def _op_pre_route_check(
 import pcbnew, json, sys
 
 params = json.loads(open(sys.argv[1]).read())
-""" + _KEEPOUT_HELPER + PAD_GAP_HELPER + """
+""" + _KEEPOUT_HELPER + PAD_GAP_HELPER + EDGE_EXTENT_HELPER + """
 board = pcbnew.LoadBoard(params["pcb_path"])
 if board is None:
     print(json.dumps({"error": "Failed to load board: " + str(params["pcb_path"])}))
@@ -717,8 +718,12 @@ for fp in board.GetFootprints():
             msg = f"Keepout violation: {ref} in keepout from {kz['source_ref'] or kz['source']}"
             keepout_violations.append({"reference": ref, "keepout": kz["source_ref"] or kz["source"]})
             errors.append(msg)
-    if outline and not rect_inside(fp_rect, outline):
-        msg = f"Board edge: {ref} extends outside board outline"
+    # Board edge judged on the footprint's PADS (copper), not the full bbox that
+    # includes antenna keepouts / silk / connector bodies meant to overhang (#198).
+    ee = edge_extent_bbox(fp)
+    edge_rect = {"x_min_mm": ee[0], "y_min_mm": ee[1], "x_max_mm": ee[2], "y_max_mm": ee[3]}
+    if outline and not rect_inside(edge_rect, outline):
+        msg = f"Board edge: {ref} pads extend outside board outline"
         keepout_violations.append({"reference": ref, "keepout": "board_outline"})
         warnings.append(msg)
 
