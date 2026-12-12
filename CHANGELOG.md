@@ -20,6 +20,24 @@ All notable changes to kicad-mcp are documented here.
 
 ### Changed
 
+- **FreeRouter 2.6.0 is now validated, with two speed flags that kicad-mcp adds
+  for it.** For FreeRouter 2.6.0 and later, autoroute passes
+  `--router.autorouter.fallback_strategies=none` and
+  `--router.optimizer.improvement_threshold=5`. At its defaults 2.6.0 runs six
+  fallback strategies and a full optimizer after the main pass: 1.4x the
+  integration suite and 7.5x on the densest board (786 s vs 104 s on 2.2.3);
+  with the flags the suite takes 645 s vs 568 s (the densest board 221 s vs
+  104 s, under its 360 s test cap). The first flag is not in FreeRouter's own docs. **The output differs from
+  2.2.3, not just the speed:** across nine boards 2.6.0 routes boards that 2.2.3
+  leaves with 1-2 connections unrouted and uses ~3-4% less copper, but uses
+  31-43% more vias (362 vs 268 in total with these flags; ~383 with the
+  optimizer off). 2.2.3 stays the documented default. FreeRouter 2.3-2.5 still
+  report `newer_than_validated` (2.4.1 measured ~2x slower), and so does anything
+  newer than 2.6.0. See #140.
+- `freerouter.validated_max` is now `2.6.0`; the unvalidated gap between 2.2.3
+  and 2.6.0 is classified explicitly, so a version below the maximum can still
+  warn.
+
 - **Autorouting is reproducible.** FreeRouter is a pure function of the DSN it
   is given, but pcbnew emits a DSN's components, nets, images and pins in a
   different order on every export of the same board, and that order alone

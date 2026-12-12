@@ -15,11 +15,18 @@ unparseable banner yields ``status == "unknown"``, never a guess.
 
 Why warn at all: on the full integration suite FreeRouter 2.4.1 took ~2.1x as long as
 2.2.3 and tripped five pytest-timeouts (issue #140).  2.6.0 at its defaults is still ~1.4x
-on the suite and ~7.5x on the densest board (it runs six fallback routing strategies after
-the main run, then an optimizer stage), but with the two ``SPEED_FLAGS`` below it ran the
-full suite in 445 s against 568 s for 2.2.3 (issue #140).  So 2.6.0 is validated *with
-those flags*, which :func:`speed_flags` supplies from one place; versions between 2.2.3 and
-2.6.0 are unmeasured, and newer than 2.6.0 are unvalidated.
+on the suite and ~7.5x on the densest board: after the main run it tries six fallback
+routing strategies, then runs an optimizer stage.  With the two ``SPEED_FLAGS`` below the
+full suite took 645 s against 568 s for 2.2.3 (1.14x; the densest board, audio_s3, 221 s
+against 104 s, under its 360 s cap), and with the optimizer disabled instead 445-517 s.  So
+2.6.0 is validated *with those flags* (suite passes 58/58), which
+:func:`speed_flags` supplies from one place.  Versions between 2.2.3 and 2.6.0 are
+unmeasured; newer than 2.6.0 are unvalidated.
+
+2.6.0 and 2.2.3 are NOT equivalent in output.  Measured on 9 boards (first-pass runs):
+2.6.0 completes boards that 2.2.3 leaves with 1-2 unrouted connections, and uses less
+copper (~3-4%), but uses 31-43% MORE vias (352-383 vs 268 in total, depending on the
+optimizer setting).  The optimizer threshold below trades that against time.
 """
 
 import logging
@@ -45,16 +52,34 @@ FREEROUTER_VALIDATED_MAX: Version = (2, 6, 0)
 FREEROUTER_OLD_SERIES_MAX: Version = (2, 2, 3)
 
 # Flags that make FreeRouter >= FREEROUTER_SPEED_FLAGS_MIN fast enough for the suite.
-# 2.6.0 at its defaults tried the main run plus six fallback strategies and then ran an
-# optimizer stage: 7.5x slower than 2.2.3 on the densest board, with the same routing
-# result.  Measured on that board's DSN: 2.2.3 8.2 s; 2.6.0 defaults 77.9 s;
-# 2.6.0 with both flags 8.8 s (1 unrouted vs 2.2.3's 2).  Suite: 445 s vs 568 s.
+# FreeRouter's own docs describe only the second of these; ``fallback_strategies`` is
+# not in its docs or ``--help`` (we found it in a user's benchmark in freerouting #1188
+# and confirmed it in the source).  What they do on 2.6.0, measured on 9 boards:
+#
+#   fallback_strategies=none   Skips the six fallback routing strategies that otherwise
+#       run after the main pass.  On every board tested the result (vias, length,
+#       bends, unrouted) was identical with and without them; the extra time was ~42 s
+#       of 78 s on the densest board.  Costs nothing measurable here -- but only 9
+#       small boards, so a harder board might lose a completion the fallbacks find.
+#   optimizer.improvement_threshold=5   Stops the post-route optimizer when a pass
+#       improves the board by less than 5% (default 2.5).  Totals over 9 boards:
+#           optimizer off        45 s   383 vias   11267 mm
+#           threshold 5          61 s   362 vias   11227 mm   (~2/3 of the via saving)
+#           default (2.5)        95 s   352 vias   11136 mm
+#       i.e. ~1/3 of the default optimizer's time for ~2/3 of its via reduction.
+#       Threshold 10 gave the same result as 5 on these boards.  Turning the optimizer
+#       OFF is faster still but costs ~6% more vias than threshold 5 (383 vs 362; on the
+#       densest board 60 vs 49).
+#
+# 2.2.3 for comparison: 72 s, 268 vias, 11619 mm, 1-2 unrouted per board.  See the
+# module docstring: 2.6.0 completes more boards but uses many more vias.
+#
 # FreeRouter only WARNs on an unknown ``--router.*`` property (checked on 2.2.3 and
 # 2.6.0), so a renamed flag degrades to "slow", not "broken" -- but we still send them
 # only to the versions they were measured on.
 SPEED_FLAGS: Tuple[str, ...] = (
     "--router.autorouter.fallback_strategies=none",
-    "--router.optimizer.enabled=false",
+    "--router.optimizer.improvement_threshold=5",
 )
 FREEROUTER_SPEED_FLAGS_MIN: Version = (2, 6, 0)
 
