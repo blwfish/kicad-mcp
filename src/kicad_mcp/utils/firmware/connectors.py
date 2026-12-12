@@ -46,12 +46,52 @@ _PHOENIX_RANGE = range(2, 17)
 # when Phoenix has no part for N (e.g. a 1-position terminal).
 _PIN_HEADER_FP = "Connector_PinHeader_2.54mm:PinHeader_1x{n:02d}_P2.54mm_Vertical"
 
-# connector_type -> (symbol template, ref prefix, screw?). ``screw`` selects the
-# Phoenix terminal-block footprint default; the others use the pin-header default.
+# Bare wire pads: plated through-hole pads a flying lead is soldered into -- no
+# connector body.  KiCad's stock ``Connector_Wire:SolderWire-*`` family is the one
+# with multi-position (1x02..1x06) variants; 0.5 mm^2 (about 20 AWG, Pad drill
+# 0.9 mm, OD 2.1 mm) suits speaker leads and sensor hook-up wire.  The 1x01 name
+# has no pitch token; 1x02..1x06 carry "P4.6mm".  Present for N = 1..6.  Larger N
+# is an error (see ``_pads_footprint``), not a silent fallback to a header: a
+# pad-style board that quietly grew a pin header would defeat the choice.
+_PADS_FP_1 = "Connector_Wire:SolderWire-0.5sqmm_1x01_D0.9mm_OD2.1mm"
+_PADS_FP_N = "Connector_Wire:SolderWire-0.5sqmm_1x{n:02d}_P4.6mm_D0.9mm_OD2.1mm"
+_PADS_RANGE = range(1, 7)
+
+
+def _screw_footprint(n: int) -> str:
+    return _PHOENIX_FP.format(n=n) if n in _PHOENIX_RANGE else _PIN_HEADER_FP.format(n=n)
+
+
+def _header_footprint(n: int) -> str:
+    return _PIN_HEADER_FP.format(n=n)
+
+
+def _pads_footprint(n: int) -> str:
+    if n not in _PADS_RANGE:
+        raise ConnectorError(
+            f"solder_pads connector: {n} positions; the stock pad footprint family "
+            f"covers {_PADS_RANGE.start}..{_PADS_RANGE.stop - 1} (split the connector, or "
+            f"choose screw_terminal / pin_header)"
+        )
+    return _PADS_FP_1 if n == 1 else _PADS_FP_N.format(n=n)
+
+
+# connector_type -> default-footprint function.  The ONE place a type's footprint
+# policy lives: default_footprint dispatches here and nothing re-encodes it.
+_DEFAULT_FOOTPRINT = {
+    "screw_terminal": _screw_footprint,
+    "pin_header": _header_footprint,
+    "pluggable": _header_footprint,
+    "solder_pads": _pads_footprint,
+}
+
+# connector_type -> (symbol template, ref prefix, screw?). ``screw`` is retained for
+# callers that unpack the tuple; the footprint policy is _DEFAULT_FOOTPRINT.
 _CONNECTOR_TYPES: dict[str, tuple[str, str, bool]] = {
     "screw_terminal": (_SCREW_SYM, "J", True),
     "pin_header":     (_HEADER_SYM, "J", False),
     "pluggable":      (_HEADER_SYM, "J", False),
+    "solder_pads":    (_HEADER_SYM, "J", False),
 }
 
 VALID_CONNECTOR_TYPES = frozenset(_CONNECTOR_TYPES)
@@ -61,6 +101,7 @@ _TYPE_TAG = {
     "screw_terminal": "TERM",
     "pin_header": "HDR",
     "pluggable": "CONN",
+    "solder_pads": "PAD",
 }
 
 _SYMBOL_PIN_RE = re.compile(r"_01x(\d+)\b")
@@ -75,11 +116,9 @@ def symbol_pin_count(lib_id: str) -> Optional[int]:
 
 def default_footprint(connector_type: str, n: int) -> str:
     """The series-default footprint for ``n`` positions of ``connector_type``."""
-    spec = _CONNECTOR_TYPES.get(connector_type)
-    screw = spec[2] if spec else False
-    if screw and n in _PHOENIX_RANGE:
-        return _PHOENIX_FP.format(n=n)
-    return _PIN_HEADER_FP.format(n=n)
+    # An unknown type keeps its historical behaviour (the pin-header default);
+    # synthesize_connector rejects unknown types before it ever asks.
+    return _DEFAULT_FOOTPRINT.get(connector_type, _header_footprint)(n)
 
 
 @dataclass

@@ -24,7 +24,7 @@ placement:                     # WHERE each device lives (board-level, firmware-
   CMCA_MIC:                    # keyed by bus stem (or a peripheral ref like U2)
     locus: remote              # not placed; its signals cross to a screw terminal
     device: INMP441            # human-supplied identity (firmware names it only in a comment)
-    connector: screw_terminal  # screw_terminal (default) | pin_header | pluggable
+    connector: screw_terminal  # screw_terminal (default) | pin_header | pluggable | solder_pads
     footprint: "TerminalBlock:..."  # optional series-default override
   CMCA_I2S:
     locus: on_board_with_remote_io   # amp stays on board; speaker leads cross out
