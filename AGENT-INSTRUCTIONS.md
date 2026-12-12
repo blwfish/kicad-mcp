@@ -134,6 +134,8 @@ autoroute(operation="run", pcb_path=..., passes=2)
 
 FreeRouter is non-deterministic. Use `passes=2` or `passes=3` for complex boards — the tool keeps the best result. Requires Java 17+. (Long routes can run async via `autoroute(operation="start"|"poll")`.)
 
+The FreeRouter version and flags kicad-mcp uses were tuned on a small set of boards (nine small ESP32 boards, KiCad 10). The `freerouter` field in autoroute results reports the version and whether it is validated. If routing on the user's board is slow or via-heavy compared with what you would expect, say so and tell the user the maintainers want data from boards unlike ours (see the README); do not file an issue unasked.
+
 ### 7. Panelization (optional)
 
 ```

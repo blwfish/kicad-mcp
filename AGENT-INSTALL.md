@@ -67,6 +67,8 @@ The FreeRouter autorouter.
 >
 > **v2.6.0 and v2.2.3 give different output, not just different speed.** Measured on nine boards, v2.6.0 with those flags completes boards that v2.2.3 leaves with 1–2 connections unrouted, and uses about 3–4% less copper, but uses **31–43% more vias** (362 against 268 in total). Turning the optimizer off entirely is faster still and costs about 6% more vias again. If fewer vias matter more to you than completion, use v2.2.3. If you drive FreeRouter yourself outside kicad-mcp, pass the flags yourself. v2.2.3 remains the documented default below because determinism ("same board, same result every run") has been checked on it and not on v2.6.0.
 
+> **These choices rest on a limited range of boards.** The default (v2.2.3) and the v2.6.0 flags were chosen from nine small firmware-generated ESP32 boards on one machine with KiCad 10. They may not suit denser boards, more layers, or a different balance of speed, via count and completion. If your results suggest otherwise, tell the user. They want to hear about it, as an [issue](https://github.com/blwfish/kicad-mcp/issues) or a PR, with: board size (layers, net count, rough dimensions), FreeRouter version, the flags you used, wall time, via count, total trace length and unrouted count, for each setting you compared. Do not file it on the user's behalf without asking.
+
 Download v2.2.3:
 
 ```bash
