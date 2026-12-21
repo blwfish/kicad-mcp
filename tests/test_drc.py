@@ -175,11 +175,15 @@ class TestGetDrcHistory:
         entries = get_drc_history("/fake/no_history.kicad_pro")
         assert entries == []
 
-    def test_returns_sorted_entries(self, tmp_path, monkeypatch):
-        monkeypatch.setattr("kicad_mcp.utils.drc_history.DRC_HISTORY_DIR", str(tmp_path))
-        project = "/fake/project.kicad_pro"
-        save_drc_result(project, {"total_violations": 10, "violation_categories": {}})
-        save_drc_result(project, {"total_violations": 5, "violation_categories": {}})
+    @pytest.mark.parametrize("second", [1000.0, 1001.0])
+    def test_returns_sorted_entries(self, tmp_path, monkeypatch, second):
+        clock = iter([1000.0, second])
+        with patch("kicad_mcp.utils.drc_history.time") as timer:
+            timer.time.side_effect = clock
+            monkeypatch.setattr("kicad_mcp.utils.drc_history.DRC_HISTORY_DIR", str(tmp_path))
+            project = "/fake/project.kicad_pro"
+            save_drc_result(project, {"total_violations": 10, "violation_categories": {}})
+            save_drc_result(project, {"total_violations": 5, "violation_categories": {}})
         entries = get_drc_history(project)
         assert len(entries) == 2
         # Newest first

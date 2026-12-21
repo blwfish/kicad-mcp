@@ -100,7 +100,8 @@ def save_drc_result(project_path: str, drc_result: Dict[str, Any]) -> None:
         history = {"project_path": project_path, "entries": []}
 
     history["schema_version"] = SCHEMA_VERSION
-    history["entries"].append(history_entry)
+    # 同じタイムスタンプでも安定ソートで新しい記録を優先する。
+    history["entries"].insert(0, history_entry)
 
     # Keep only the last MAX_HISTORY_ENTRIES entries. A hardcoded cap with no
     # `truncated` flag meant a caller reading only the returned entries list
