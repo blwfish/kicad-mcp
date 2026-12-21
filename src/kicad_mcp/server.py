@@ -1,8 +1,12 @@
 """KiCad MCP server — entry point and tool registration."""
 
 import logging
+import platform
 
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import Middleware
+from kicad_mcp.utils.path_validation import path_argument_error
 from mcp_agent_notes import render_instructions
 
 from kicad_mcp.tools.usage_guidance import (
@@ -31,9 +35,18 @@ SERVER_INSTRUCTIONS = (
 )
 
 
+class WindowsPathGuard(Middleware):
+    async def on_call_tool(self, context, call_next):
+        if error := path_argument_error(context.message.arguments):
+            raise ToolError(error)
+        return await call_next(context)
+
+
 def create_server() -> FastMCP:
     """Create and configure the KiCad MCP server."""
     mcp = FastMCP("KiCad", instructions=SERVER_INSTRUCTIONS)
+    if platform.system() == "Windows":
+        mcp.add_middleware(WindowsPathGuard())
 
     # PCB domain router (phase 4: replaces 27 individual pcb_* tools)
     from kicad_mcp.tools.pcb import register_pcb_tools

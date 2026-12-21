@@ -20,10 +20,42 @@ from __future__ import annotations
 
 import logging
 import os
+import platform
+import re
 import tempfile
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+
+def windows_path_error(path: str) -> Optional[str]:
+    if platform.system() != "Windows":
+        return None
+    tail = re.sub(r"^(?:\\\\\?\\)?(?:[A-Za-z]:)?", "", path)
+    for part in re.split(r"[\\/]", tail):
+        if part in ("", ".", ".."):
+            continue
+        stem = part.partition(".")[0].rstrip(" ").upper()
+        if (re.search(r'[<>:"|?*\x00-\x1f]', part) or part.endswith((" ", "."))
+                or re.fullmatch(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[1-9¹²³]", stem)):
+            return f"Invalid Windows path component {part!r} in {path!r}"
+    return None
+
+
+def path_argument_error(value, key="") -> Optional[str]:
+    if platform.system() != "Windows":
+        return None
+    if isinstance(value, dict):
+        for name, item in value.items():
+            if isinstance(name, str) and (error := path_argument_error(item, name)):
+                return error
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            if error := path_argument_error(item, key):
+                return error
+    elif isinstance(value, str) and re.search(r"(?:^|_)(?:paths?|dirs?|files?|filename|directory)$", key):
+        return windows_path_error(value)
+    return None
 
 
 def _strict_mode() -> bool:
@@ -52,6 +84,8 @@ def validate_project_path(path: str, must_exist: bool = True) -> Optional[str]:
     if not isinstance(path, str) or not path:
         return "Invalid path: must be a non-empty string"
 
+    if error := windows_path_error(path):
+        return error
     real = os.path.realpath(os.path.expanduser(path))
 
     if must_exist and not os.path.exists(real):

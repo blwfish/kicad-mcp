@@ -206,6 +206,9 @@ def run_pcbnew_script(
     Raises:
         RuntimeError: If KiCad Python is not found or the script fails.
     """
+    from kicad_mcp.utils.path_validation import path_argument_error
+    if error := path_argument_error(params):
+        return {"error": error}
     kicad_python = _get_kicad_python()
     if not kicad_python:
         raise RuntimeError(
