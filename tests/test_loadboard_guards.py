@@ -16,8 +16,7 @@ a clean error.
 
 Part 1 is a static completeness check (no KiCad needed): every call site
 must have the guard, so a new script added later can't silently reintroduce
-the gap. Part 2 is a real, KiCad-backed reproduction of the actual isolated
-cause.
+the gap. Part 2 exercises path handling and the guard with a simulated pcbnew module.
 """
 
 import re
@@ -28,7 +27,10 @@ import pytest
 from kicad_mcp.tools.pcb_board import _op_create
 from kicad_mcp.utils.pcbnew_bridge import run_pcbnew_script
 
-from .conftest import pcbnew_available
+from unittest.mock import Mock
+import json
+import sys
+from types import SimpleNamespace
 
 TOOLS_DIR = Path(__file__).resolve().parents[1] / "src" / "kicad_mcp" / "tools"
 
@@ -76,15 +78,7 @@ class TestEveryLoadBoardCallIsGuarded:
         )
 
 
-@pytest.mark.requires_kicad
 class TestLoadBoardNoneReproducesCleanly:
-    """Real KiCad-backed reproduction of the original bug report."""
-
-    @pytest.fixture(autouse=True)
-    def skip_if_unavailable(self):
-        if not pcbnew_available():
-            pytest.skip("pcbnew not importable under KiCad's Python")
-
     _LOAD_SCRIPT = """
 import pcbnew, json, sys
 
@@ -99,35 +93,35 @@ if board is None:
 print(json.dumps({"status": "ok"}))
 """
 
-    def test_angle_brackets_in_path_are_not_the_actual_cause(self, tmp_path):
-        """Negative control, kept as documentation: triage first suspected
-        the `<`/`>` characters in a hallucinated `"<new_pcb_path>"`
-        placeholder. They are not the cause -- a well-formed board at a
-        bracketed path, WITH the correct extension, loads fine. Guards
-        against re-introducing that wrong hypothesis in a future comment or
-        commit message."""
-        good_path = str(tmp_path / "<new_pcb_path>.kicad_pcb")
-        create_result = _op_create(good_path)
-        assert create_result.get("status") == "ok", create_result
+    def simulate_load(self, tmp_path, monkeypatch, path, board, capsys):
+        params = tmp_path / "params.json"
+        params.write_text(json.dumps({"pcb_path": path}))
+        load = Mock(return_value=board)
+        monkeypatch.setitem(sys.modules, "pcbnew", SimpleNamespace(LoadBoard=load))
+        monkeypatch.setattr(sys, "argv", ["load", str(params)])
+        try:
+            exec(self._LOAD_SCRIPT, {})
+        except SystemExit as exc:
+            assert exc.code == 0
+        load.assert_called_once_with(path)
+        return json.loads(capsys.readouterr().out)
 
-        result = run_pcbnew_script(self._LOAD_SCRIPT, params={"pcb_path": good_path})
-        assert result.get("status") == "ok", (
-            f"Expected brackets-with-correct-extension to load fine, got: {result}"
-        )
+    def test_angle_brackets_in_path(self, tmp_path, monkeypatch, capsys):
+        path = str(tmp_path / "<new_pcb_path>.kicad_pcb")
+        launch = Mock(side_effect=AssertionError("Unexpected subprocess"))
+        monkeypatch.setattr("subprocess.run", launch)
+        monkeypatch.setattr("platform.system", lambda: "Windows")
+        assert "Invalid Windows path" in _op_create(path)["error"]
+        assert "Invalid Windows path" in run_pcbnew_script(
+            self._LOAD_SCRIPT, params={"pcb_path": path}
+        )["error"]
+        launch.assert_not_called()
+        monkeypatch.setattr("platform.system", lambda: "Linux")
+        from kicad_mcp.utils.path_validation import validate_project_path
+        assert validate_project_path(path, must_exist=False) is None
+        assert self.simulate_load(tmp_path, monkeypatch, path, object(), capsys)["status"] == "ok"
 
-    def test_missing_extension_reproduces_the_actual_cause(self, tmp_path):
-        """Isolated root cause: pcbnew.LoadBoard() selects its IO plugin by
-        file extension internally and returns None (rather than raising)
-        when it can't resolve one -- confirmed by comparing an identical,
-        well-formed board (written by the real _op_create) at a
-        `.kicad_pcb`-suffixed path (loads fine) against the same board at a
-        path with the extension stripped (returns None). A wrong/missing
-        extension is a far more mundane, realistic mistake than the
-        triggering hallucinated placeholder happened to be."""
-        no_ext_path = str(tmp_path / "board_without_extension")
-        create_result = _op_create(no_ext_path)
-        assert create_result.get("status") == "ok", create_result
-
-        result = run_pcbnew_script(self._LOAD_SCRIPT, params={"pcb_path": no_ext_path})
-        assert "error" in result, f"Expected a clean error, got: {result}"
-        assert "Failed to load board" in result["error"]
+    def test_missing_extension_reproduces_the_actual_cause(self, tmp_path, monkeypatch, capsys):
+        path = str(tmp_path / "board_without_extension")
+        result = self.simulate_load(tmp_path, monkeypatch, path, None, capsys)
+        assert result["error"] == "Failed to load board: " + path

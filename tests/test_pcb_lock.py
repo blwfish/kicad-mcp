@@ -118,5 +118,5 @@ class TestBusyError:
         pcb = str(tmp_path / "board.kicad_pcb")
         err = busy_error(pcb)
         assert err["status"] == "error"
-        assert pcb in err["error"]
+        assert repr(pcb) in err["error"]
         assert "retry" in err["error"].lower()

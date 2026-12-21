@@ -424,7 +424,7 @@ class TestKikitDiscovery:
         from kicad_mcp.tools import pcb_panelize as mod
 
         fake_fw_dir = str(tmp_path / "3.9")
-        fake_kikit = str(tmp_path / "3.9" / "bin" / "kikit")
+        fake_kikit = f"{fake_fw_dir}/bin/kikit"
 
         with (
             patch.object(mod.platform, "system", return_value="Darwin"),
