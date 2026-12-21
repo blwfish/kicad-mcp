@@ -10,6 +10,7 @@ directory, a TOCTOU race) crashed the import of this module for every tool
 call, not just skipped that one candidate path.
 """
 import logging
+import os
 from unittest.mock import patch
 
 from kicad_mcp.config import _exists_or_false, _resolve_env_search_paths
@@ -58,10 +59,11 @@ class TestResolveEnvSearchPaths:
         assert found == ["/exists"] and dropped == 1
 
     def test_entries_are_stripped_and_expanded(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("USERPROFILE", str(tmp_path))
         monkeypatch.setenv("HOME", str(tmp_path))
         (tmp_path / "sub").mkdir()
         found, dropped = _resolve_env_search_paths(" ~/sub , /missing ")
-        assert found == [str(tmp_path / "sub")]
+        assert list(map(os.path.normpath, found)) == [str(tmp_path / "sub")]
         assert dropped == 1
 
     def test_module_logs_a_warning_when_configured_path_is_missing(self, monkeypatch, caplog):

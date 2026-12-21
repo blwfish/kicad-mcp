@@ -44,6 +44,7 @@ class KiCadCLIManager:
         # nonzero exit from a missing binary.
         self._last_validation_failure: str | None = None
         self._system = platform.system()
+        self._cached_bin: str | None = None
 
     def find_kicad_cli(self, force_refresh: bool = False) -> str | None:
         """
@@ -55,6 +56,10 @@ class KiCadCLIManager:
         Returns:
             Path to kicad-cli executable or None if not found
         """
+        selected_bin = self._selected_bin()
+        if selected_bin != self._cached_bin:
+            force_refresh = True
+            self._cached_bin = selected_bin
         if self._cached_cli_path and not force_refresh and self._cache_validated:
             return self._cached_cli_path
 
@@ -140,6 +145,9 @@ class KiCadCLIManager:
 
         return None
 
+    def _selected_bin(self) -> str | None:
+        return os.environ.get("KICAD_DEFAULT_BIN") if self._system == "Windows" else None
+
     def _detect_cli_path(self) -> str | None:
         """
         Detect KiCad CLI path using platform-specific strategies.
@@ -147,7 +155,12 @@ class KiCadCLIManager:
         Returns:
             Path to CLI executable or None if not found
         """
-        # Check environment variable first
+        if selected_bin := self._selected_bin():
+            path = os.path.join(selected_bin, self._get_cli_executable_name())
+            if not os.path.isabs(selected_bin):
+                return None
+            return path if os.path.isfile(path) and os.access(path, os.X_OK) else None
+
         env_path = os.environ.get("KICAD_CLI_PATH")
         if env_path and os.path.isfile(env_path) and os.access(env_path, os.X_OK):
             logger.info("Using KiCad CLI from environment: %s", env_path)
@@ -245,6 +258,8 @@ class KiCadCLIManager:
                     result.returncode,
                     result.stderr.strip() or "(no stderr)",
                 )
+                if self._system == "Windows" and result.returncode & 0xFFFFFFFF == 0xC0000005:
+                    return False
             except subprocess.TimeoutExpired as e:
                 self._last_validation_failure = (
                     f"--version timed out after {e.timeout}s (process hung)"
@@ -260,6 +275,9 @@ class KiCadCLIManager:
                     cli_path,
                     e.timeout,
                 )
+                # subprocess.run は期限切れの子を終了して回収する。再起動を避ける。
+                if self._selected_bin():
+                    return False
             except (subprocess.SubprocessError, OSError) as e:
                 self._last_validation_failure = f"--version could not run: {e}"
                 logger.debug(
