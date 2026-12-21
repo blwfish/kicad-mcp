@@ -61,7 +61,11 @@ def _get_kicad_python() -> Optional[str]:
     elif system == "Linux":
         candidates = ["/usr/bin/python3"]
     elif system == "Windows":
-        candidates = [r"C:\Program Files\KiCad\bin\python.exe"]
+        from kicad_mcp.config import windows_kicad_bin
+        directory = windows_kicad_bin()
+        if os.environ.get("KICAD_DEFAULT_BIN") and not os.path.isabs(directory):
+            return None
+        candidates = [os.path.join(directory, "python.exe")]
     else:
         candidates = []
 

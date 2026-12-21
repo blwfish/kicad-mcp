@@ -364,6 +364,10 @@ lib_search_paths = [
     "/usr/share/kicad/footprints",
 ]
 
+if os.name == "nt" and os.environ.get("KICAD_DEFAULT_BIN"):
+    _root = os.path.dirname(os.path.normpath(os.environ["KICAD_DEFAULT_BIN"]))
+    lib_search_paths.insert(0, os.path.join(_root, "share", "kicad", "footprints"))
+
 def find_lib(lib_name):
     for sp in lib_search_paths:
         candidate = os.path.join(sp, lib_name + ".pretty")

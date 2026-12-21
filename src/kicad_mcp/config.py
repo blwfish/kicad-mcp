@@ -14,6 +14,10 @@ system = platform.system()
 
 # --- KiCad installation paths ---
 
+def windows_kicad_bin() -> str:
+    return os.environ.get("KICAD_DEFAULT_BIN") or r"C:\Program Files\KiCad\bin"
+
+
 if system == "Darwin":
     KICAD_USER_DIR = os.path.expanduser("~/Documents/KiCad")
     KICAD_APP_PATH = os.environ.get("KICAD_APP_PATH", "/Applications/KiCad/KiCad.app")
@@ -29,8 +33,8 @@ if system == "Darwin":
 elif system == "Windows":
     KICAD_USER_DIR = os.path.expanduser("~/Documents/KiCad")
     KICAD_APP_PATH = r"C:\Program Files\KiCad"
-    KICAD_CLI = os.path.join(KICAD_APP_PATH, "bin", "kicad-cli.exe")
-    KICAD_PYTHON = os.path.join(KICAD_APP_PATH, "bin", "python.exe")
+    KICAD_CLI = os.path.join(windows_kicad_bin(), "kicad-cli.exe")
+    KICAD_PYTHON = os.path.join(windows_kicad_bin(), "python.exe")
     FOOTPRINT_DIRS = [
         os.path.join(KICAD_APP_PATH, "share", "kicad", "footprints"),
         os.path.expanduser("~/Documents/KiCad/footprints"),
