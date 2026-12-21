@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import sqlite3
+from contextlib import ExitStack
 import time
 import urllib.error
 import urllib.request
@@ -570,7 +571,8 @@ def build_db_from_jsonl(
     building_path = db_path.with_name(db_path.name + ".building")
     _remove_sqlite_files(building_path)  # leftover from a crashed earlier build
     try:
-        meta = _build_into(building_path, db_path, meta_path, progress_callback)
+        with ExitStack() as cleanup:
+            meta = _build_into(building_path, db_path, meta_path, progress_callback, cleanup)
     except BaseException as e:
         _remove_sqlite_files(building_path)
         if isinstance(e, Exception) and not isinstance(e, RuntimeError):
@@ -603,6 +605,7 @@ def _build_into(
     db_path: Path,
     meta_path: Path,
     progress_callback: Any,
+    cleanup: ExitStack,
 ) -> dict[str, Any]:
     """Build the snapshot into ``building_path`` then atomically publish it."""
     # 1. Fetch manifest
@@ -626,6 +629,8 @@ def _build_into(
 
     # 3. Build DB (fresh side file: always the current schema, no stale rows)
     conn = _db_connect(building_path)
+    # Windows では例外時も一時 DB の削除前に接続を閉じる。
+    cleanup.callback(conn.close)
     _create_schema(conn)
 
     total_inserted = 0
