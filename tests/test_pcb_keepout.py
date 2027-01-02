@@ -9,6 +9,7 @@ KiCad's Python 3.9 / pcbnew bindings.
 """
 
 import asyncio
+import os
 import types
 from unittest.mock import patch
 
@@ -1326,7 +1327,7 @@ class TestLibSearchHelper:
     monkeypatching os.path.isdir affects the exec'd code too."""
 
     def _exec_helper(self, monkeypatch, kicad_app_path=None):
-        import os
+        monkeypatch.delenv("KICAD_DEFAULT_BIN", raising=False)
         if kicad_app_path is not None:
             monkeypatch.setenv("KICAD_APP_PATH", kicad_app_path)
         else:
@@ -1336,6 +1337,13 @@ class TestLibSearchHelper:
         exec(LIB_SEARCH_HELPER, ns)
         return ns["find_lib"], ns["lib_search_paths"]
 
+    def test_windows_selected_library(self, monkeypatch, tmp_path):
+        from kicad_mcp.utils.keepout_helpers import LIB_SEARCH_HELPER
+        monkeypatch.setenv("KICAD_DEFAULT_BIN", str(tmp_path / "bin") + os.sep)
+        ns = {"os": types.SimpleNamespace(name="nt", path=os.path, environ=os.environ)}
+        exec(LIB_SEARCH_HELPER, ns)
+        assert ns["lib_search_paths"][0] == str(tmp_path / "share" / "kicad" / "footprints")
+
     def test_no_path_exists_returns_none(self, monkeypatch):
         find_lib, _ = self._exec_helper(monkeypatch)
         monkeypatch.setattr("os.path.isdir", lambda p: False)
@@ -1343,14 +1351,14 @@ class TestLibSearchHelper:
 
     def test_first_search_path_match_wins(self, monkeypatch):
         find_lib, paths = self._exec_helper(monkeypatch)
-        expected = paths[0] + "/Resistor_SMD.pretty"
+        expected = os.path.join(paths[0], "Resistor_SMD.pretty")
         monkeypatch.setattr("os.path.isdir", lambda p: p == expected)
         assert find_lib("Resistor_SMD") == expected
 
     def test_second_search_path_used_when_first_misses(self, monkeypatch):
         """Iteration must continue past a miss, not stop at the first path."""
         find_lib, paths = self._exec_helper(monkeypatch)
-        expected = paths[1] + "/Resistor_SMD.pretty"
+        expected = os.path.join(paths[1], "Resistor_SMD.pretty")
         monkeypatch.setattr("os.path.isdir", lambda p: p == expected)
         assert find_lib("Resistor_SMD") == expected
 

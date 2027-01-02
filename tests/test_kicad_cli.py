@@ -52,9 +52,10 @@ def test_validate_recovers_after_transient_nonzero_then_success():
     assert mgr._cache_validated is True
 
 
-def test_validate_recovers_after_transient_exception_then_success():
+def test_validate_recovers_after_transient_exception_then_success(monkeypatch):
     """A transient subprocess exception (e.g. timeout) is retried, then succeeds."""
     mgr = _manager_with_detect()
+    monkeypatch.delenv("KICAD_DEFAULT_BIN", raising=False)
     side_effects = [subprocess.TimeoutExpired(cmd="kicad-cli", timeout=10.0), _ok()]
     with (
         patch("kicad_mcp.utils.kicad_cli.subprocess.run", side_effect=side_effects) as run,
@@ -141,13 +142,14 @@ class TestGetVersionLogsFailureDetail:
 
 
 class TestValidateCliPathDistinguishesTimeout:
-    def test_timeout_is_retried_and_logged_distinctly_from_other_errors(self, caplog):
+    def test_timeout_is_retried_and_logged_distinctly_from_other_errors(self, caplog, monkeypatch):
         """Regression: TimeoutExpired and a generic SubprocessError/OSError
         used to log through the identical debug message -- an operator
         reading logs couldn't tell 'kicad-cli is hanging' from 'kicad-cli
         crashed or is missing', which call for different responses."""
         import logging
         mgr = _manager_with_detect()
+        monkeypatch.delenv("KICAD_DEFAULT_BIN", raising=False)
         side_effects = [subprocess.TimeoutExpired(cmd="kicad-cli", timeout=10.0), _ok()]
         with (
             patch("kicad_mcp.utils.kicad_cli.subprocess.run", side_effect=side_effects),
